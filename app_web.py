@@ -3349,6 +3349,7 @@ class PDFQuizParser:
         return questions
 # === FIN SECCIÓN 3A ===
 
+
 # === SECCIÓN 3B: MOTOR DE EXTRACCIÓN DE PREGUNTAS TIPO TEST ===
 _RESPALDO_TEMA_73_TEST = [
     {
@@ -3863,7 +3864,20 @@ def _atomizar_linea_test_fn(raw_line, is_bold):
     if re.match(r'^(?:#\s*)?[a-dA-D][\)\.\-](?:\s+[a-dA-D][\)\.\-])+\s*$', l):
         return [(tok.strip(), is_bold) for tok in re.findall(r'[a-dA-D][\)\.\-]', l)]
 
-    m_empty_then_opt = re.match(r'^((?:#\s*)?[a-dA-D][\)\.\-])\s+((?:#\s*)?[a-dA-D][\)\.\-]\s*.+)$', l)
+    # Blindaje cuando una opción contiene una enumeración legal interna: ej. "a) a) Fase 1; b) Fase 2; c) Fase 3..."
+    m_enum_interna = re.match(
+        r'^((?:#\s*)?[a-dA-D][\)\.\-])\s+([aA][\)\.]\s+.+?[;,]\s*[bB][\)\.]\s+.+)$',
+        l
+    )
+    if m_enum_interna:
+        pref_opt = re.sub(r'^#\s*', '', m_enum_interna.group(1)).strip()
+        cuerpo_enum = m_enum_interna.group(2).strip()
+        return [(f"{pref_opt} «{cuerpo_enum}", is_bold)]
+
+    if re.search(r';\s*[b-fB-F][\)\.]\s+[A-ZÁÉÍÓÚÑ]', l) and not re.match(r'^(?:#\s*)?[a-dA-D][\)\.\-]\s+', l):
+        return [(l, is_bold)]
+
+    m_empty_then_opt = re.match(r'^((?:#\s*)?[a-dA-D][\)\.\-])\s+((?:#\s*)?[b-dB-D][\)\.\-]\s*.+)$', l)
     if m_empty_then_opt:
         res_eo = [(re.sub(r'^#\s*', '', m_empty_then_opt.group(1)).strip(), is_bold)]
         res_eo.extend(PDFQuizParser._atomizar_linea_test(m_empty_then_opt.group(2), is_bold))
@@ -3951,7 +3965,7 @@ def _atomizar_linea_test_fn(raw_line, is_bold):
         segmentos.append((l, is_bold))
     else:
         partes_opt = re.split(
-            r'(?:(?<=[.?!»"\)\];:])(?<!\b[A-Z]\.)\s*|\s{2,})(?=(?:#\s*)?(?:[a-d]\)\s*|[a-d][\.\-]\s+|[A-D]\)\s*)[A-ZÁÉÍÓÚÑ¡¿"\'«\d])|(?<=[.?!»"])(?<!\bart\.)(?<!\bArt\.)\s+(?=(?:#\s*)?[a-d]\)\s+[a-záéíóúñ]{2,})',
+            r'(?:(?<=[.?!»"\)\]:])(?<!\b[A-Z]\.)\s*|\s{2,})(?=(?:#\s*)?(?:[a-d]\)\s*|[a-d][\.\-]\s+|[A-D]\)\s*)[A-ZÁÉÍÓÚÑ¡¿"\'«\d])|(?<=[.?!»"])(?<!\bart\.)(?<!\bArt\.)\s+(?=(?:#\s*)?[a-d]\)\s+[a-záéíóúñ]{2,})',
             l
         )
         for p in partes_opt:
@@ -4221,6 +4235,8 @@ def _parse_test_fn(file_bytes, max_options=None):
         ans_final = q_obj.get("answer", -1)
         for idx_o, o_txt in enumerate(q_obj.get("options", [])):
             cuerpo_o = re.sub(r'^[a-dA-D][\)\.\-]\s*', '', o_txt).strip()
+            if cuerpo_o.startswith("«") and "»" not in cuerpo_o:
+                cuerpo_o = cuerpo_o[1:].strip()
             cuerpo_o = PDFQuizParser._limpiar_marca_agua_linea(cuerpo_o)
             cuerpo_o = re.sub(r'radical\s+desvinculaci[óo]n\s+independencia', 'radical desvinculación o independencia', cuerpo_o, flags=re.IGNORECASE)
             cuerpo_o = re.sub(r'radical\s+independencia\s+de\s+cualquier\s+r[ée]gimen\s+profesional\s+del\s+sistema\.\s*desvinculaci[óo]n', 'radical desvinculación o independencia de cualquier régimen profesional del sistema.', cuerpo_o, flags=re.IGNORECASE)
