@@ -1152,12 +1152,78 @@ def usuario_ya_consumio_descuento_previo(email_usuario):
         return True
     return False
 
-def validar_codigo_promocional_stripe(codigo_texto, precio_plan_eur=0, email_usuario=""):
+def _obtener_o_crear_cupon_fidelizacion_30_forever():
+    """
+    Obtiene o crea automáticamente en Stripe el cupón recurrente indefinido del 30% ('forever')
+    exclusivo para fidelizar a los alumnos que eligen el Plan Completo de Gestión (70 €/mes -> 49 €/mes mientras sigan suscritos).
+    """
+    cache_id = st.session_state.get("_cupon_fidelizacion_ges_completo_id", "")
+    if cache_id:
+        return cache_id
+
+    id_fijo_cupon = "OPO_FIDELIZACION_GES70_30_FOREVER"
+    c_exist = _stripe_api_request("GET", f"coupons/{id_fijo_cupon}")
+    if c_exist.get("id") == id_fijo_cupon and c_exist.get("valid", True):
+        st.session_state["_cupon_fidelizacion_ges_completo_id"] = id_fijo_cupon
+        return id_fijo_cupon
+
+    lista_c = _stripe_api_request("GET", "coupons", params={"limit": "50"})
+    for cp in lista_c.get("data", []):
+        if (
+            cp.get("valid", True) and
+            cp.get("duration") == "forever" and
+            float(cp.get("percent_off") or 0) == 30.0 and
+            (cp.get("metadata") or {}).get("tipo_promo") == "FIDELIZACION_GES_COMPLETO"
+        ):
+            st.session_state["_cupon_fidelizacion_ges_completo_id"] = cp["id"]
+            return cp["id"]
+
+    nuevo_cp = _stripe_api_request("POST", "coupons", data={
+        "id": id_fijo_cupon,
+        "name": "Fidelizacion OPOSICIONA -30% mensual (Plan Completo Gestion)",
+        "percent_off": "30",
+        "duration": "forever",
+        "metadata[tipo_promo]": "FIDELIZACION_GES_COMPLETO"
+    })
+    if nuevo_cp.get("id"):
+        st.session_state["_cupon_fidelizacion_ges_completo_id"] = nuevo_cp["id"]
+        return nuevo_cp["id"]
+    return ""
+
+def _construir_resumen_codigo_promo(codigo_mostrar, pct, amt, dur, meses, precio_plan_eur, plan_id):
+    es_fidelizacion_ges_completo = (
+        plan_id == "GES_COMPLETO" and
+        str(codigo_mostrar or "").strip().upper() == "OPOSICIONA" and
+        pct and abs(float(pct) - 30.0) < 0.1
+    )
+    if es_fidelizacion_ges_completo:
+        nuevo_p = round(precio_plan_eur * (1.0 - float(pct) / 100.0), 2)
+        return (
+            f"🎁⭐ Código **{str(codigo_mostrar).upper()}** aplicado con **Ventaja de Fidelización**: "
+            f"**-{pct:g}% de descuento TODOS LOS MESES** en Preparación Integral Completa "
+            f"(se mantiene en **{nuevo_p:.2f} €/mes** en lugar de {precio_plan_eur} €/mes mientras permanezcas suscrito/a)."
+        )
+
+    txt_dur = (
+        "en tu primer mes de alta" if dur == "once" else
+        ("todos los meses mientras sigas suscrito/a" if dur == "forever" else
+         (f"durante {meses} meses" if dur == "repeating" and meses else ""))
+    )
+    if pct:
+        nuevo_p = round(precio_plan_eur * (1.0 - float(pct) / 100.0), 2)
+        return f"🎁 Código **{codigo_mostrar}** aplicado: **-{pct:g}% de descuento** {txt_dur} (se queda en **{nuevo_p:.2f} €**)."
+    elif amt:
+        rebaja_eur = float(amt) / 100.0
+        nuevo_p = max(0.0, round(precio_plan_eur - rebaja_eur, 2))
+        return f"🎁 Código **{codigo_mostrar}** aplicado: **-{rebaja_eur:.2f} € de descuento** {txt_dur} (se queda en **{nuevo_p:.2f} €**)."
+    return f"🎁 Código **{codigo_mostrar}** aplicado correctamente."
+
+def validar_codigo_promocional_stripe(codigo_texto, precio_plan_eur=0, email_usuario="", plan_id=""):
     cod_limpio = (codigo_texto or "").strip()
     if not cod_limpio:
-        return False, None, "Introduce un código promocional."
+        return False, None, "Introduce un código promocional.", {}
     if email_usuario and usuario_ya_consumio_descuento_previo(email_usuario):
-        return False, None, "Los códigos promocionales solo pueden utilizarse una única vez por usuario en el momento de la primera suscripción."
+        return False, None, "Los códigos promocionales solo pueden utilizarse una única vez por usuario en el momento de la primera suscripción.", {}
 
     res = _stripe_api_request("GET", "promotion_codes", params={"active": "true", "limit": "100"})
     for pc in res.get("data", []):
@@ -1168,21 +1234,26 @@ def validar_codigo_promocional_stripe(codigo_texto, precio_plan_eur=0, email_usu
                 amt = cupon.get("amount_off")
                 dur = cupon.get("duration", "")
                 meses = cupon.get("duration_in_months")
-                txt_dur = (
-                    "en tu primer alta" if dur == "once" else
-                    (f"durante {meses} meses" if dur == "repeating" and meses else "")
-                )
-                if pct:
-                    nuevo_p = round(precio_plan_eur * (1.0 - float(pct) / 100.0), 2)
-                    resumen = f"🎁 Código **{pc.get('code')}** aplicado: **-{pct:g}% de descuento** {txt_dur} (se queda en **{nuevo_p:.2f} €**)."
-                elif amt:
-                    rebaja_eur = float(amt) / 100.0
-                    nuevo_p = max(0.0, round(precio_plan_eur - rebaja_eur, 2))
-                    resumen = f"🎁 Código **{pc.get('code')}** aplicado: **-{rebaja_eur:.2f} € de descuento** {txt_dur} (se queda en **{nuevo_p:.2f} €**)."
-                else:
-                    resumen = f"🎁 Código **{pc.get('code')}** aplicado correctamente."
-                return True, pc.get("id"), resumen
-    return False, None, "El código introducido no es válido o ha caducado."
+                code_real = str(pc.get("code", cod_limpio)).strip()
+                resumen = _construir_resumen_codigo_promo(code_real, pct, amt, dur, meses, precio_plan_eur, plan_id)
+                meta_promo = {
+                    "code": code_real,
+                    "pct": pct,
+                    "amt": amt,
+                    "dur": dur,
+                    "meses": meses
+                }
+                return True, pc.get("id"), resumen, meta_promo
+
+    # Respaldo directo si escribe "OPOSICIONA" aunque el promotion_code se busque por cupón
+    if cod_limpio.upper() == "OPOSICIONA" and plan_id == "GES_COMPLETO":
+        cid_fid = _obtener_o_crear_cupon_fidelizacion_30_forever()
+        if cid_fid:
+            resumen = _construir_resumen_codigo_promo("OPOSICIONA", 30.0, None, "forever", None, precio_plan_eur, plan_id)
+            meta_promo = {"code": "OPOSICIONA", "pct": 30.0, "amt": None, "dur": "forever", "meses": None}
+            return True, f"COUPON:{cid_fid}", resumen, meta_promo
+
+    return False, None, "El código introducido no es válido o ha caducado.", {}
 
 def render_selector_codigo_promocional(plan_id, sufijo_key="planes", email_usuario=""):
     if email_usuario and usuario_ya_consumio_descuento_previo(email_usuario):
@@ -1191,9 +1262,28 @@ def render_selector_codigo_promocional(plan_id, sufijo_key="planes", email_usuar
 
     precio_base = PLANES_SUSCRIPCION_OPOSICIONA.get(plan_id, {}).get("precio_eur", 0)
     promo_id_activo = st.session_state.get("promo_code_id_aplicado", "")
-    promo_resumen = st.session_state.get("promo_code_resumen_txt", "")
+    meta_guardada = st.session_state.get("promo_code_meta_dict") or {}
 
     if promo_id_activo:
+        # Recalculamos dinámicamente el texto según el plan actualmente seleccionado (70 € = fidelización mensual; otros = 1 solo mes)
+        if meta_guardada.get("code"):
+            promo_resumen = _construir_resumen_codigo_promo(
+                meta_guardada.get("code"),
+                meta_guardada.get("pct"),
+                meta_guardada.get("amt"),
+                meta_guardada.get("dur"),
+                meta_guardada.get("meses"),
+                precio_base,
+                plan_id
+            )
+        else:
+            promo_resumen = st.session_state.get("promo_code_resumen_txt", "")
+
+        es_fidelizacion_activa = (
+            plan_id == "GES_COMPLETO" and
+            str(meta_guardada.get("code", "")).strip().upper() == "OPOSICIONA"
+        )
+
         col_pr1, col_pr2 = st.columns([3.2, 1])
         with col_pr1:
             st.success(promo_resumen)
@@ -1201,15 +1291,31 @@ def render_selector_codigo_promocional(plan_id, sufijo_key="planes", email_usuar
             if st.button("✖ Quitar código", key=f"btn_quitar_promo_{sufijo_key}", use_container_width=True):
                 st.session_state["promo_code_id_aplicado"] = ""
                 st.session_state["promo_code_resumen_txt"] = ""
+                st.session_state["promo_code_meta_dict"] = {}
                 st.session_state.pop("_checkout_cache_actual", None)
                 st.rerun()
-        st.markdown(
-            "<div style='background:#FFFBEB; border:1px solid #F59E0B; border-radius:8px; padding:8px 12px; margin-bottom:10px; font-size:12.8px; color:#92400E !important;'>"
-            "ℹ️ <b>Condiciones del código promocional:</b> Los códigos de descuento solo se aplican <b>una única vez por usuario</b>. "
-            "Si más adelante decides mejorar a una modalidad superior, se abonará la diferencia hasta la tarifa general del nuevo plan."
-            "</div>",
-            unsafe_allow_html=True
-        )
+
+        if es_fidelizacion_activa:
+            st.markdown(
+                "<div style='background:#ECFDF5; border:1.5px solid #10B981; border-radius:8px; padding:9px 13px; margin-bottom:10px; font-size:12.8px; color:#065F46 !important;'>"
+                "⭐ <b>Compromiso de Fidelización Oposiciona (Modalidad Completa 70 €/mes):</b> Al acogerte al Plan Completo de Gestión con el código <b>OPOSICIONA</b>, "
+                "te mantenemos el precio reducido de <b>49,00 €/mes todos los meses de forma ininterrumpida mientras mantengas activa tu suscripción</b> "
+                "(si causas baja perderás la tarifa bonificada y una futura reactivación se realizará a la tarifa general)."
+                "</div>",
+                unsafe_allow_html=True
+            )
+        else:
+            nota_extra_plan70 = (
+                " <i>(Nota: el mantenimiento indefinido del 30% todos los meses con el código OPOSICIONA es exclusivo del Nivel 3: Preparación Integral Completa de Gestión de 70 €/mes; en el resto de modalidades el descuento se aplica únicamente en el primer mes).</i>"
+                if str(meta_guardada.get("code", "")).strip().upper() == "OPOSICIONA" else ""
+            )
+            st.markdown(
+                "<div style='background:#FFFBEB; border:1px solid #F59E0B; border-radius:8px; padding:8px 12px; margin-bottom:10px; font-size:12.8px; color:#92400E !important;'>"
+                "ℹ️ <b>Condiciones del código promocional:</b> Los códigos de descuento solo se aplican <b>una única vez por usuario</b> en el primer mes de alta. "
+                f"Si más adelante decides mejorar a una modalidad superior, se abonará la diferencia hasta la tarifa general del nuevo plan.{nota_extra_plan70}"
+                "</div>",
+                unsafe_allow_html=True
+            )
         return promo_id_activo
 
     k_mostrar = f"mostrar_caja_promo_{sufijo_key}"
@@ -1220,23 +1326,30 @@ def render_selector_codigo_promocional(plan_id, sufijo_key="planes", email_usuar
                 st.session_state[k_mostrar] = True
                 st.rerun()
     else:
+        aviso_modalidad_txt = (
+            "⭐ <b>Ventaja exclusiva en esta modalidad (70 €/mes):</b> Si aplicas el código <b>OPOSICIONA</b> (-30%) en este Plan Completo de Gestión, "
+            "<b>te mantenemos la cuota bonificada de 49,00 €/mes todos los meses mientras sigas suscrito/a</b>."
+            if plan_id == "GES_COMPLETO" else
+            "⚠️ <b>Aviso importante:</b> Los códigos de descuento se aplican una sola vez en el primer mes de alta "
+            "(únicamente en el <i>Nivel 3: Preparación Integral Completa de Gestión — 70 €/mes</i> el código <b>OPOSICIONA</b> mantiene el 30% de descuento todos los meses por fidelización)."
+        )
         st.markdown(
             "<div style='background:#F5F3FF; border:2px solid #7C3AED; border-radius:10px; padding:10px 14px; margin-bottom:6px;'>"
             "<b style='color:#5B21B6 !important; font-size:14.5px;'>🎁 Introduce tu código promocional:</b><br>"
-            "<span style='font-size:12.6px; color:#4C1D95 !important;'>⚠️ <b>Aviso importante:</b> Los códigos de descuento se aplican <b>una sola vez por usuario</b> en la suscripción inicial "
-            "(en caso de mejorar posteriormente de plan, se abonará la diferencia sobre la tarifa oficial sin aplicar nuevos descuentos).</span>"
+            f"<span style='font-size:12.6px; color:#4C1D95 !important;'>{aviso_modalidad_txt}</span>"
             "</div>",
             unsafe_allow_html=True
         )
         cp1, cp2, cp3 = st.columns([2.2, 1.1, 0.8])
         with cp1:
-            cod_in = st.text_input("Código promocional:", placeholder="Ej: PROMOINICIAL", label_visibility="collapsed", key=f"in_txt_promo_{sufijo_key}")
+            cod_in = st.text_input("Código promocional:", placeholder="Ej: OPOSICIONA", label_visibility="collapsed", key=f"in_txt_promo_{sufijo_key}")
         with cp2:
             if st.button("✔️ Aplicar descuento", type="primary", use_container_width=True, key=f"btn_aplicar_promo_{sufijo_key}"):
-                ok_pr, pid_stripe, msg_pr = validar_codigo_promocional_stripe(cod_in, precio_base, email_usuario=email_usuario)
+                ok_pr, pid_stripe, msg_pr, meta_pr = validar_codigo_promocional_stripe(cod_in, precio_base, email_usuario=email_usuario, plan_id=plan_id)
                 if ok_pr:
                     st.session_state["promo_code_id_aplicado"] = pid_stripe
                     st.session_state["promo_code_resumen_txt"] = msg_pr
+                    st.session_state["promo_code_meta_dict"] = meta_pr
                     st.session_state.pop("_checkout_cache_actual", None)
                     st.rerun()
                 else:
@@ -1261,6 +1374,15 @@ def crear_sesion_pago_stripe(email_usuario, plan_id, promo_code_id=""):
     sub_previo = buscar_suscriptor_externo(em_clean)
     cust_previo = str((sub_previo or {}).get("STRIPE_CUSTOMER_ID", "")).strip()
     ya_uso_promo = usuario_ya_consumio_descuento_previo(em_clean)
+    meta_guardada = st.session_state.get("promo_code_meta_dict") or {}
+    cod_aplicado_str = str(meta_guardada.get("code", "")).strip().upper()
+
+    es_fidelizacion_ges70 = bool(
+        not ya_uso_promo and
+        plan_id == "GES_COMPLETO" and
+        promo_code_id and
+        (cod_aplicado_str == "OPOSICIONA" or str(promo_code_id).startswith("COUPON:"))
+    )
 
     payload_checkout = {
         "mode": "subscription",
@@ -1270,13 +1392,25 @@ def crear_sesion_pago_stripe(email_usuario, plan_id, promo_code_id=""):
         "cancel_url": f"{cfg['app_url']}/?pago_cancelado=1",
         "metadata[plan_id]": plan_id,
         "metadata[email_alumno]": em_clean,
-        "metadata[promo_aplicada]": "SI" if (promo_code_id and not ya_uso_promo) else "NO",
+        "metadata[promo_aplicada]": "FIDELIZACION_FOREVER" if es_fidelizacion_ges70 else ("SI" if (promo_code_id and not ya_uso_promo) else "NO"),
         "subscription_data[metadata][plan_id]": plan_id,
         "subscription_data[metadata][email_alumno]": em_clean
     }
     if promo_code_id and not ya_uso_promo:
-        payload_checkout["discounts[0][promotion_code]"] = promo_code_id
-    elif not ya_uso_promo:
+        if es_fidelizacion_ges70:
+            cupon_forever_id = (
+                str(promo_code_id).split("COUPON:", 1)[1]
+                if str(promo_code_id).startswith("COUPON:") else
+                _obtener_o_crear_cupon_fidelizacion_30_forever()
+            )
+            if cupon_forever_id:
+                payload_checkout["discounts[0][coupon]"] = cupon_forever_id
+            else:
+                payload_checkout["discounts[0][promotion_code]"] = promo_code_id
+        else:
+            payload_checkout["discounts[0][promotion_code]"] = promo_code_id
+    elif not ya_uso_promo and plan_id != "GES_COMPLETO":
+        # En el Plan Completo (70 €) pedimos aplicar el código en nuestra casilla morada para activar automáticamente el cupón 'forever'
         payload_checkout["allow_promotion_codes"] = "true"
 
     if cust_previo.startswith("cus_"):
@@ -1396,22 +1530,41 @@ def procesar_retorno_pago_stripe(session_id):
     cust_id = sess.get("customer", "")
     sub_id = sess.get("subscription", "")
 
+    meta_sess = sess.get("metadata") or {}
+    amt_disc = float(((sess.get("total_details") or {}).get("amount_discount") or 0))
     usada_promo_checkout = (
-        (sess.get("metadata") or {}).get("promo_aplicada") == "SI" or
-        float(((sess.get("total_details") or {}).get("amount_discount") or 0)) > 0
+        meta_sess.get("promo_aplicada") in ("SI", "FIDELIZACION_FOREVER") or
+        amt_disc > 0
     )
 
     if not email_cliente:
         return False, "No se pudo recuperar el correo electrónico de la sesión de pago."
 
+    # Doble red de seguridad: si el alumno contrató GES_COMPLETO (70 €) e introdujo OPOSICIONA directamente en Stripe con un cupón de 1 mes ('once' de ~21 €),
+    # actualizamos su suscripción en Stripe al cupón de fidelización 'forever' (-30% mensual indefinido) automáticamente.
+    es_fidelizacion_confirmada = (meta_sess.get("promo_aplicada") == "FIDELIZACION_FOREVER")
+    if plan_id == "GES_COMPLETO" and sub_id and amt_disc >= 2000 and not es_fidelizacion_confirmada:
+        cid_forever = _obtener_o_crear_cupon_fidelizacion_30_forever()
+        if cid_forever:
+            _stripe_api_request("POST", f"subscriptions/{sub_id}", data={"discounts[0][coupon]": cid_forever})
+            es_fidelizacion_confirmada = True
+
     existente = buscar_suscriptor_externo(email_cliente, forzar_remoto=True)
     token_sesion = registrar_nueva_sesion_unica(email_cliente)
     ahora_str = datetime.now(ZoneInfo("Europe/Madrid")).strftime("%d/%m/%Y %H:%M:%S")
     st.session_state.pop("_checkout_cache_actual", None)
+    st.session_state["promo_code_id_aplicado"] = ""
+    st.session_state["promo_code_resumen_txt"] = ""
+    st.session_state["promo_code_meta_dict"] = {}
 
     notas_previas = str((existente or {}).get("NOTAS", "")).strip()
     if usada_promo_checkout and "PROMO_USADA" not in notas_previas.upper():
-        notas_previas = (f"{notas_previas} | PROMO_USADA ({ahora_str})" if notas_previas else f"PROMO_USADA ({ahora_str})")
+        etiqueta_nota_promo = (
+            f"PROMO_USADA_FIDELIZACION_49EUR ({ahora_str})"
+            if es_fidelizacion_confirmada else
+            f"PROMO_USADA ({ahora_str})"
+        )
+        notas_previas = (f"{notas_previas} | {etiqueta_nota_promo}" if notas_previas else etiqueta_nota_promo)
 
     if existente and existente.get("PASSWORD_HASH"):
         es_primer_alta = (str(existente.get("ESTADO", "")).upper() == "PENDIENTE_PAGO")
