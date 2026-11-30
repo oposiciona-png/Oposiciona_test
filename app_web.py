@@ -2164,7 +2164,9 @@ if not st.session_state.autenticado:
 
 # === SECCIÓN 2: CATÁLOGO DE TESTS Y PERMISOS POR ROL ===
 NUEVOS_HOY = [
-    "Tema_69_Epigrafes_GESTION RECAUDATORIA_Social",
+    "Tema_67_COTIZACIÓN",
+    "Tema_69_LA RECAUDACIÓN EN PERÍODO VOLUNTARIOl",
+    "Tema_69_LA RECAUDACIÓN EN PERÍODO VOLUNTARIO",
     "TEMA 27 - EL GASTO PÚBLICO",
     "TEMA 69 LA RECAUDACION EN PERIODO VOLUNTARIO",
     "TEMA 69 - RECAUDACIÓN VOLUNTARIA",
@@ -2279,9 +2281,9 @@ TESTS_DISPONIBLES = {
             "Tema_60_Calificacion_Revision_Incapacidad_Permanente_Lesiones_No_Invalidantes-v2": "https://drive.google.com/uc?export=download&id=1RnO7YfTph25VusZAvmDejPmvI0BA-c_R",
             "Tema_61_Jubilacion_Contributiva_Modalidades_Ley_27_2011_Vejez_SOVI-v2": "https://drive.google.com/uc?export=download&id=1NuEgPTYZmEals8Wv5ILmmyswT12Owfuu",
             "Tema_62_Proteccion_Muerte_y_Supervivencia": "https://drive.google.com/uc?export=download&id=1ATIGJ-0SxfOnN2tJHpQ1Hm6g7LPHAx2s",
-            "Tema_67_Asistencia_Sanitaria_Prestaciones_y_Gestion": "https://drive.google.com/uc?export=download&id=1fmLaDtnKASH6GjGATrz363bn26B1BURw",
+            "Tema_67_COTIZACIÓN": "https://drive.google.com/uc?export=download&id=1OMBY6r2T1zUJjeSHkYMyKxMeOA9ZbS8f",
             "TEMA_68_GESTIÓN RECAUDATORIA": "https://drive.google.com/uc?export=download&id=1hSs73f4MXMjgmD8ZjlFh66f7qGD26xJ6",
-            "Tema_69_Epigrafes_GESTION RECAUDATORIA_Social": "https://drive.google.com/uc?export=download&id=13evfib4M2au48PUyTnPfqbUrXMAizIVh",
+            "Tema_69_LA RECAUDACIÓN EN PERÍODO VOLUNTARIOl": "https://drive.google.com/uc?export=download&id=13evfib4M2au48PUyTnPfqbUrXMAizIVh",
             "Tema_73_Regimenes_Integrados_Sistema_Especial_Agrario_y_Empleados_de_Hogar": "https://drive.google.com/uc?export=download&id=1geoGjR6csLIc78aJeU13zQTdt7DPZuYb",
             "Tema_74_Regimen_Especial_Trabajadores_Autonomos_RETA-v2": "https://drive.google.com/uc?export=download&id=1hx4PKcE0NALdBWdvQi1OxqgBzuC4eqFf",
             "Tema_75_Mineria_del_Carbon_Seguro_Escolar_y_Regimenes_Externos": "https://drive.google.com/uc?export=download&id=1RSXfx-Jzri8G0D42JobMx9tVe3DWhQG1",
