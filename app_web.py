@@ -32,8 +32,6 @@ def _obtener_registro_sesion_unica_global():
     return {"sesiones": {}, "lock": threading.Lock()}
 
 def _cifrar_backup_sesion(datos_dict):
-    # Inyectamos automáticamente el sello de sesión única actual para que sobreviva a recargas legítimas (F5) del mismo dispositivo,
-    # pero caduque al instante si otro dispositivo inicia sesión después.
     if isinstance(datos_dict, dict) and st.session_state.get("session_token_unico"):
         datos_copia = dict(datos_dict)
         datos_copia["session_token_unico"] = st.session_state["session_token_unico"]
@@ -91,6 +89,7 @@ PASSWORD_ADMIN, PASSWORD_ACCESO, PASSWORD_INVITADO = "Gonz4loN4cho23", "plaza202
 
 for k, v in [
     ('autenticado', False), ('rol', None), ('email', None), ('es_admin', False),
+    ('es_suscriptor_externo', False), ('nombre_alumno', ''),
     ('do_scroll', False), ('mostrar_opciones_simulacro', False), ('celebracion_mostrada', False),
     ('inicio_registrado_sheets', False), ('resultado_registrado', False),
     ('test_start_ts', None), ('fecha_inicio_str', ""), ('hora_inicio_str', ""),
@@ -120,7 +119,6 @@ def registrar_nueva_sesion_unica(email_usr, token_forzado=""):
     reg = _obtener_registro_sesion_unica_global()
     with reg["lock"]:
         reg["sesiones"][em] = {"token": nuevo_tok, "ts": time.time()}
-    # Limpiamos también cualquier sid4_ antiguo almacenado en servidor para ese mismo correo con distinto token
     try:
         almacen_sid = _obtener_almacen_sesiones_servidor()
         claves_borrar = [
@@ -150,7 +148,6 @@ def obtener_token_vigente_usuario(email_usr, es_suscriptor_ext=False):
             return str(datos_gs.get("SESSION_TOKEN", "")).strip()
     return ""
 
-# Endpoint ligero interno (?check_alive_email=...&check_alive_tok=...) para que el navegador detecte expulsiones incluso sin tocar botones
 if st.query_params.get("expulsado_sesion") == "1":
     st.query_params.clear()
     st.session_state.clear()
@@ -645,6 +642,29 @@ def _enviar_post_background(url, payload):
     except Exception:
         pass
 
+def _obtener_nombre_y_tipo_usuario_para_sheets(email_actual):
+    """Detecta si el usuario es suscriptor externo y recupera su nombre (de sesión o de la caché RAM de suscriptores/Stripe)."""
+    es_ext = bool(st.session_state.get("es_suscriptor_externo", False))
+    nombre_al = str(st.session_state.get("nombre_alumno") or "").strip()
+
+    # Red de seguridad: si no está en USUARIOS_AUTORIZADOS, comprobamos si figura en la caché de suscriptores
+    if not es_ext and email_actual:
+        es_interno = any(email_actual in lista_c for lista_c in USUARIOS_AUTORIZADOS.values())
+        if not es_interno and "obtener_suscriptores_cacheados" in globals():
+            ficha_s = obtener_suscriptores_cacheados(forzar_remoto=False).get(email_actual)
+            if ficha_s:
+                es_ext = True
+                if not nombre_al:
+                    nombre_al = str(ficha_s.get("NOMBRE") or ficha_s.get("NOMBRE_COMPLETO") or "").strip()
+    elif es_ext and not nombre_al and email_actual and "obtener_suscriptores_cacheados" in globals():
+        ficha_s = obtener_suscriptores_cacheados(forzar_remoto=False).get(email_actual)
+        if ficha_s:
+            nombre_al = str(ficha_s.get("NOMBRE") or ficha_s.get("NOMBRE_COMPLETO") or "").strip()
+
+    if nombre_al:
+        st.session_state["nombre_alumno"] = nombre_al
+    return es_ext, nombre_al
+
 def registrar_actividad_sheets(
     evento,
     nombre_test="",
@@ -677,6 +697,21 @@ def registrar_actividad_sheets(
             hora_fin = hora_actual
             duracion_str = formatear_duracion(max(1, time.time() - ini_ts)) if ini_ts else "0m 01s"
 
+        es_suscriptor_ext, nombre_suscriptor = _obtener_nombre_y_tipo_usuario_para_sheets(email_actual)
+        rol_base = st.session_state.get("rol") or ""
+        if es_suscriptor_ext:
+            plan_cod = st.session_state.get("plan_suscripcion", "")
+            etiqueta_plan = (
+                PLANES_SUSCRIPCION_OPOSICIONA[plan_cod]["nombre_corto"]
+                if ("PLANES_SUSCRIPCION_OPOSICIONA" in globals() and plan_cod in PLANES_SUSCRIPCION_OPOSICIONA)
+                else rol_base
+            )
+            rol_mostrar = f"SUSCRIPTOR ({etiqueta_plan})"
+            color_fuente = "#6D28D9"  # Morado distintivo para diferenciar a los suscriptores en el Excel
+        else:
+            rol_mostrar = rol_base
+            color_fuente = "#000000"
+
         payload = {
             "accion": accion,
             "fecha": fecha_ini,
@@ -684,7 +719,10 @@ def registrar_actividad_sheets(
             "hora_fin": hora_fin,
             "duracion": duracion_str,
             "email": email_actual or "desconocido",
-            "rol": st.session_state.get("rol") or "",
+            "nombre": nombre_suscriptor,
+            "es_suscriptor": es_suscriptor_ext,
+            "color_fuente": color_fuente,
+            "rol": rol_mostrar,
             "especialidad": st.session_state.get("test_esp") or st.session_state.get("saved_esp") or "",
             "categoria": st.session_state.get("test_cat") or st.session_state.get("saved_cat") or "",
             "evento": evento,
@@ -917,11 +955,15 @@ def _refrescar_ram_suscriptores_sync(gs_url, gs_token):
             for item in res.get("suscriptores", []):
                 em = str(item.get("EMAIL", "")).lower().strip()
                 if em:
+                    # Rescatamos el nombre también si se guardó previamente en NOTAS como NOMBRE_FACTURA:...
+                    if not item.get("NOMBRE"):
+                        m_nom = re.search(r'NOMBRE_FACTURA:([^|]+)', str(item.get("NOTAS", "")))
+                        if m_nom:
+                            item["NOMBRE"] = m_nom.group(1).strip()
                     nuevo_mapa[em] = dict(item)
                     tok_gs = str(item.get("SESSION_TOKEN", "")).strip()
                     if tok_gs:
                         with reg_global["lock"]:
-                            # Si en esta instancia aún no había token o el de Sheets cambió desde otra réplica, sincronizamos
                             if em not in reg_global["sesiones"]:
                                 reg_global["sesiones"][em] = {"token": tok_gs, "ts": time.time()}
             with alm["lock"]:
@@ -1035,6 +1077,32 @@ def _stripe_api_directo(sk, method, endpoint, data=None, params=None):
 def _stripe_api_request(method, endpoint, data=None, params=None):
     cfg = _cfg_suscripciones()
     return _stripe_api_directo(cfg["stripe_key"], method, endpoint, data=data, params=params)
+
+def _extraer_nombre_cliente_stripe(cust_id, sk_override="", sess_obj=None):
+    """Recupera el nombre y apellidos de facturación/tarjeta almacenados en Stripe."""
+    if isinstance(sess_obj, dict):
+        nom_s = str(((sess_obj.get("customer_details") or {}).get("name")) or "").strip()
+        if nom_s:
+            return nom_s
+    if not cust_id or not str(cust_id).startswith("cus_"):
+        return ""
+    sk = sk_override or _cfg_suscripciones().get("stripe_key", "")
+    if not sk:
+        return ""
+    try:
+        c_obj = _stripe_api_directo(sk, "GET", f"customers/{cust_id}")
+        nom_c = str(c_obj.get("name") or "").strip()
+        if nom_c:
+            return nom_c
+        # Fallback: buscar el nombre del titular en los métodos de pago asociados al cliente
+        pms = _stripe_api_directo(sk, "GET", "payment_methods", params={"customer": cust_id, "type": "card", "limit": "1"})
+        for pm in pms.get("data", []):
+            nom_pm = str(((pm.get("billing_details") or {}).get("name")) or "").strip()
+            if nom_pm:
+                return nom_pm
+    except Exception:
+        pass
+    return ""
 
 def _norm_nombre_stripe(txt):
     s = unicodedata.normalize("NFD", str(txt or ""))
@@ -1153,10 +1221,6 @@ def usuario_ya_consumio_descuento_previo(email_usuario):
     return False
 
 def _obtener_o_crear_cupon_fidelizacion_30_forever():
-    """
-    Obtiene o crea automáticamente en Stripe el cupón recurrente indefinido del 30% ('forever')
-    exclusivo para fidelizar a los alumnos que eligen el Plan Completo de Gestión (70 €/mes -> 49 €/mes mientras sigan suscritos).
-    """
     cache_id = st.session_state.get("_cupon_fidelizacion_ges_completo_id", "")
     if cache_id:
         return cache_id
@@ -1245,7 +1309,6 @@ def validar_codigo_promocional_stripe(codigo_texto, precio_plan_eur=0, email_usu
                 }
                 return True, pc.get("id"), resumen, meta_promo
 
-    # Respaldo directo si escribe "OPOSICIONA" aunque el promotion_code se busque por cupón
     if cod_limpio.upper() == "OPOSICIONA" and plan_id == "GES_COMPLETO":
         cid_fid = _obtener_o_crear_cupon_fidelizacion_30_forever()
         if cid_fid:
@@ -1265,7 +1328,6 @@ def render_selector_codigo_promocional(plan_id, sufijo_key="planes", email_usuar
     meta_guardada = st.session_state.get("promo_code_meta_dict") or {}
 
     if promo_id_activo:
-        # Recalculamos dinámicamente el texto según el plan actualmente seleccionado (70 € = fidelización mensual; otros = 1 solo mes)
         if meta_guardada.get("code"):
             promo_resumen = _construir_resumen_codigo_promo(
                 meta_guardada.get("code"),
@@ -1410,7 +1472,6 @@ def crear_sesion_pago_stripe(email_usuario, plan_id, promo_code_id=""):
         else:
             payload_checkout["discounts[0][promotion_code]"] = promo_code_id
     elif not ya_uso_promo and plan_id != "GES_COMPLETO":
-        # En el Plan Completo (70 €) pedimos aplicar el código en nuestra casilla morada para activar automáticamente el cupón 'forever'
         payload_checkout["allow_promotion_codes"] = "true"
 
     if cust_previo.startswith("cus_"):
@@ -1481,12 +1542,31 @@ def _sincronizar_stripe_post_login_bg(email_limpio, cust_id, sub_id, sk, gs_url,
                 if s.get("status") in ("active", "trialing"):
                     sub_activa = s
                     break
+
         alm = _almacen_ram_suscriptores()
         if not sub_activa:
             with alm["lock"]:
                 if email_limpio in alm["mapa"]:
                     alm["mapa"][email_limpio]["ESTADO"] = "INACTIVO"
             _llamar_gs_directo(gs_url, gs_token, {"action": "guardar_suscriptor", "email": email_limpio, "campos": {"ESTADO": "INACTIVO"}})
+        elif cust_id:
+            # Si aún no teníamos guardado el nombre de facturación de Stripe para este suscriptor, lo rescatamos automáticamente
+            ficha_actual = alm["mapa"].get(email_limpio, {})
+            if not ficha_actual.get("NOMBRE"):
+                nom_stripe = _extraer_nombre_cliente_stripe(cust_id, sk_override=sk)
+                if nom_stripe:
+                    notas_act = str(ficha_actual.get("NOTAS", "")).strip()
+                    if "NOMBRE_FACTURA:" not in notas_act:
+                        notas_act = (f"{notas_act} | NOMBRE_FACTURA:{nom_stripe}" if notas_act else f"NOMBRE_FACTURA:{nom_stripe}")
+                    with alm["lock"]:
+                        if email_limpio in alm["mapa"]:
+                            alm["mapa"][email_limpio]["NOMBRE"] = nom_stripe
+                            alm["mapa"][email_limpio]["NOTAS"] = notas_act
+                    _llamar_gs_directo(gs_url, gs_token, {
+                        "action": "guardar_suscriptor",
+                        "email": email_limpio,
+                        "campos": {"NOMBRE": nom_stripe, "NOTAS": notas_act}
+                    })
     except Exception:
         pass
 
@@ -1529,6 +1609,7 @@ def procesar_retorno_pago_stripe(session_id):
     info_plan = PLANES_SUSCRIPCION_OPOSICIONA.get(plan_id, PLANES_SUSCRIPCION_OPOSICIONA["GES_COMPLETO"])
     cust_id = sess.get("customer", "")
     sub_id = sess.get("subscription", "")
+    nombre_cliente_stripe = _extraer_nombre_cliente_stripe(cust_id, sess_obj=sess)
 
     meta_sess = sess.get("metadata") or {}
     amt_disc = float(((sess.get("total_details") or {}).get("amount_discount") or 0))
@@ -1540,8 +1621,6 @@ def procesar_retorno_pago_stripe(session_id):
     if not email_cliente:
         return False, "No se pudo recuperar el correo electrónico de la sesión de pago."
 
-    # Doble red de seguridad: si el alumno contrató GES_COMPLETO (70 €) e introdujo OPOSICIONA directamente en Stripe con un cupón de 1 mes ('once' de ~21 €),
-    # actualizamos su suscripción en Stripe al cupón de fidelización 'forever' (-30% mensual indefinido) automáticamente.
     es_fidelizacion_confirmada = (meta_sess.get("promo_aplicada") == "FIDELIZACION_FOREVER")
     if plan_id == "GES_COMPLETO" and sub_id and amt_disc >= 2000 and not es_fidelizacion_confirmada:
         cid_forever = _obtener_o_crear_cupon_fidelizacion_30_forever()
@@ -1565,6 +1644,8 @@ def procesar_retorno_pago_stripe(session_id):
             f"PROMO_USADA ({ahora_str})"
         )
         notas_previas = (f"{notas_previas} | {etiqueta_nota_promo}" if notas_previas else etiqueta_nota_promo)
+    if nombre_cliente_stripe and "NOMBRE_FACTURA:" not in notas_previas:
+        notas_previas = (f"{notas_previas} | NOMBRE_FACTURA:{nombre_cliente_stripe}" if notas_previas else f"NOMBRE_FACTURA:{nombre_cliente_stripe}")
 
     if existente and existente.get("PASSWORD_HASH"):
         es_primer_alta = (str(existente.get("ESTADO", "")).upper() == "PENDIENTE_PAGO")
@@ -1577,6 +1658,8 @@ def procesar_retorno_pago_stripe(session_id):
             "ULTIMO_ACCESO": ahora_str,
             "SESSION_TOKEN": token_sesion
         }
+        if nombre_cliente_stripe:
+            campos_act["NOMBRE"] = nombre_cliente_stripe
         if notas_previas:
             campos_act["NOTAS"] = notas_previas
         if es_primer_alta or not existente.get("FECHA_ALTA"):
@@ -1615,6 +1698,8 @@ def procesar_retorno_pago_stripe(session_id):
             "ULTIMO_ACCESO": ahora_str,
             "SESSION_TOKEN": token_sesion
         }
+        if nombre_cliente_stripe:
+            campos_nuevos["NOMBRE"] = nombre_cliente_stripe
         if notas_previas:
             campos_nuevos["NOTAS"] = notas_previas
         guardar_datos_suscriptor(email_cliente, campos_nuevos, sincrono=True)
@@ -1635,6 +1720,7 @@ def procesar_retorno_pago_stripe(session_id):
         autenticado=True,
         rol=info_plan["rol"],
         email=email_cliente,
+        nombre_alumno=nombre_cliente_stripe,
         es_admin=False,
         es_suscriptor_externo=True,
         plan_suscripcion=plan_id,
@@ -1666,11 +1752,6 @@ def _cerrar_sesion_por_expulsion(motivo_baja=False):
     st.stop()
 
 def verificar_sesion_unica_global():
-    """
-    Protección global contra uso compartido de claves (tanto alumnos internos como suscriptores externos):
-    - Si entra una nueva conexión con el mismo correo, se le permite el paso y esta sesión anterior queda invalidada al instante.
-    - Excluye únicamente a Administradores e Invitado de demostración.
-    """
     if not st.session_state.get("autenticado"):
         return
     em = (st.session_state.get("email") or "").lower().strip()
@@ -1681,13 +1762,14 @@ def verificar_sesion_unica_global():
 
     es_ext = bool(st.session_state.get("es_suscriptor_externo", False))
 
-    # 1. Si es suscriptor externo, verificamos también que siga ACTIVO en caché RAM
     if es_ext:
         datos_gs = obtener_suscriptores_cacheados(forzar_remoto=False).get(em)
-        if datos_gs and str(datos_gs.get("ESTADO", "")).upper() != "ACTIVO":
-            _cerrar_sesion_por_expulsion(motivo_baja=True)
+        if datos_gs:
+            if str(datos_gs.get("ESTADO", "")).upper() != "ACTIVO":
+                _cerrar_sesion_por_expulsion(motivo_baja=True)
+            if datos_gs.get("NOMBRE") and not st.session_state.get("nombre_alumno"):
+                st.session_state["nombre_alumno"] = str(datos_gs["NOMBRE"]).strip()
 
-    # 2. Comprobación en 0 ms del token único de sesión activa en memoria compartida del servidor
     tok_local = st.session_state.get("session_token_unico") or st.session_state.get("session_token_externo") or ""
     if not tok_local:
         tok_local = registrar_nueva_sesion_unica(em)
@@ -1696,14 +1778,12 @@ def verificar_sesion_unica_global():
 
     tok_servidor = obtener_token_vigente_usuario(em, es_suscriptor_ext=es_ext)
     if not tok_servidor:
-        # Si el servidor se acaba de reiniciar en caliente y aún no tenía registro en RAM, adoptamos el token actual
         registrar_nueva_sesion_unica(em, token_forzado=tok_local)
         return
 
     if tok_servidor != tok_local:
         _cerrar_sesion_por_expulsion(motivo_baja=False)
 
-    # 3. Vigilante silencioso cada 25 s: aunque el dispositivo antiguo no toque ningún botón, verifica vigencia y cierra si entró otro
     try:
         @st.fragment(run_every=25)
         def _vigilante_silencioso_sesion_unica():
@@ -1780,7 +1860,6 @@ if not st.session_state.autenticado:
             es_adm_rec = bool(datos_rec.get("es_admin", False) or (correo_rec in USUARIOS_ADMIN))
             tok_backup = str(datos_rec.get("session_token_unico") or datos_rec.get("session_token_externo") or "").strip()
 
-            # Verificamos antes de restaurar que ningún otro dispositivo haya iniciado sesión mientras esta pestaña estaba colgada
             es_exento_rec = _es_cuenta_exenta_sesion_unica(correo_rec, rol_rec or "", es_adm_rec)
             tok_vigente_srv = "" if es_exento_rec else obtener_token_vigente_usuario(correo_rec, es_suscriptor_ext=bool(sub_ext_rec))
             sesion_reemplazada = bool(not es_exento_rec and tok_vigente_srv and (not tok_backup or tok_backup != tok_vigente_srv))
@@ -1801,6 +1880,7 @@ if not st.session_state.autenticado:
                 if rol_rec:
                     st.session_state.rol = "ACCESO TOTAL" if correo_rec in USUARIOS_ADMIN else rol_rec
                     st.session_state.es_admin = es_adm_rec
+                    st.session_state.es_suscriptor_externo = False
                     st.session_state.saved_esp = datos_rec.get("saved_esp", "ADMINISTRATIVOS")
                     st.session_state.saved_cat = datos_rec.get("saved_cat", "ESPECIFICO")
                 else:
@@ -1824,12 +1904,21 @@ if not st.session_state.autenticado:
                     st.session_state.rol = rol_final_rec
                     st.session_state.es_admin = False
                     st.session_state.es_suscriptor_externo = True
+                    st.session_state.nombre_alumno = str(sub_ext_rec.get("NOMBRE") or "").strip()
                     st.session_state.plan_suscripcion = plan_rec
                     st.session_state.stripe_customer_id = cust_rec
                     st.session_state.stripe_subscription_id = sub_id_rec
                     st.session_state.session_token_externo = tok_restaurado
                     st.session_state.saved_esp = esp_rec
                     st.session_state.saved_cat = "ESPECIFICO" if qp_sync_retorno else datos_rec.get("saved_cat", "ESPECIFICO")
+
+                    if cust_rec and not st.session_state.nombre_alumno:
+                        cfg_r = _cfg_suscripciones()
+                        threading.Thread(
+                            target=_sincronizar_stripe_post_login_bg,
+                            args=(correo_rec, cust_rec, sub_id_rec, cfg_r["stripe_key"], cfg_r["gs_url"], cfg_r["gs_token"]),
+                            daemon=True
+                        ).start()
 
                 st.session_state.modo_avance = datos_rec.get("modo_avance", st.session_state.modo_avance)
                 st.session_state.saved_avance = st.session_state.modo_avance
@@ -1893,7 +1982,6 @@ if not st.session_state.autenticado:
         unsafe_allow_html=True
     )
 
-    # === BOTONERA SUPERIOR EN COLORES PASTEL SUAVES ===
     vista_actual = st.session_state.get("vista_portada_auth", "login")
     if vista_actual not in ("login", "planes", "recuperar"):
         vista_actual = "login"
@@ -1933,12 +2021,12 @@ if not st.session_state.autenticado:
             rol_usuario = next((r for r, lc in USUARIOS_AUTORIZADOS.items() if correo_limpio in lc), None)
             if correo_limpio in USUARIOS_ADMIN:
                 if password_input == PASSWORD_ADMIN:
-                    st.session_state.update(autenticado=True, rol="ACCESO TOTAL", email=correo_limpio, es_admin=True, es_suscriptor_externo=False, session_token_unico="", do_scroll=True)
+                    st.session_state.update(autenticado=True, rol="ACCESO TOTAL", email=correo_limpio, nombre_alumno="", es_admin=True, es_suscriptor_externo=False, session_token_unico="", do_scroll=True)
                     st.rerun()
                 else:
                     st.error("❌ Contraseña de administrador incorrecta.")
             elif rol_usuario == "INVITADO" and password_input == PASSWORD_INVITADO:
-                st.session_state.update(autenticado=True, rol="INVITADO", email=correo_limpio, es_admin=False, es_suscriptor_externo=False, session_token_unico="", do_scroll=True)
+                st.session_state.update(autenticado=True, rol="INVITADO", email=correo_limpio, nombre_alumno="Invitado", es_admin=False, es_suscriptor_externo=False, session_token_unico="", do_scroll=True)
                 st.rerun()
             elif rol_usuario and password_input in [PASSWORD_ACCESO, PASSWORD_ADMIN]:
                 es_adm = (password_input == PASSWORD_ADMIN) or (correo_limpio in USUARIOS_ADMIN)
@@ -1947,6 +2035,7 @@ if not st.session_state.autenticado:
                     autenticado=True,
                     rol=rol_usuario,
                     email=correo_limpio,
+                    nombre_alumno="",
                     es_admin=es_adm,
                     es_suscriptor_externo=False,
                     session_token_unico=tok_interno,
@@ -1959,6 +2048,7 @@ if not st.session_state.autenticado:
                     estado_gs = str(sub_ext.get("ESTADO", "")).upper().strip()
                     cust_id_login = sub_ext.get("STRIPE_CUSTOMER_ID", "")
                     sub_id_login = sub_ext.get("STRIPE_SUBSCRIPTION_ID", "")
+                    nombre_ficha = str(sub_ext.get("NOMBRE") or "").strip()
 
                     if estado_gs == "ACTIVO":
                         plan_final = sub_ext.get("PLAN", "GES_COMPLETO")
@@ -1984,6 +2074,7 @@ if not st.session_state.autenticado:
                             autenticado=True,
                             rol=rol_final,
                             email=correo_limpio,
+                            nombre_alumno=nombre_ficha,
                             es_admin=False,
                             es_suscriptor_externo=True,
                             plan_suscripcion=plan_final,
@@ -2002,17 +2093,23 @@ if not st.session_state.autenticado:
                             rol_final = PLANES_SUSCRIPCION_OPOSICIONA[plan_final]["rol"]
                             nuevo_tok = registrar_nueva_sesion_unica(correo_limpio)
                             ahora_str = datetime.now(ZoneInfo("Europe/Madrid")).strftime("%d/%m/%Y %H:%M:%S")
-                            guardar_datos_suscriptor(correo_limpio, {
+                            if not nombre_ficha and cust_id_login:
+                                nombre_ficha = _extraer_nombre_cliente_stripe(cust_id_login)
+                            campos_react = {
                                 "PLAN": plan_final,
                                 "ROL": rol_final,
                                 "ESTADO": "ACTIVO",
                                 "ULTIMO_ACCESO": ahora_str,
                                 "SESSION_TOKEN": nuevo_tok
-                            }, sincrono=False)
+                            }
+                            if nombre_ficha:
+                                campos_react["NOMBRE"] = nombre_ficha
+                            guardar_datos_suscriptor(correo_limpio, campos_react, sincrono=False)
                             st.session_state.update(
                                 autenticado=True,
                                 rol=rol_final,
                                 email=correo_limpio,
+                                nombre_alumno=nombre_ficha,
                                 es_admin=False,
                                 es_suscriptor_externo=True,
                                 plan_suscripcion=plan_final,
