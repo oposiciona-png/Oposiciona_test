@@ -71,19 +71,17 @@ USUARIOS_AUTORIZADOS = {
         "elenavegasanchez73@gmail.com", "josemurillomoreno.mail@gmail.com", "raulff1997.rfg@gmail.com",
         "sandradcastanares@gmail.com", "joycewayland@gmail.com", "celia.pks@gmail.com",
         "cynthiaflafla14@gmail.com", "fragosotorbellinocarmen@gmail.com", "pherrerojulian@gmail.com",
-        "rsilveiraescudero@gmail.com", "delfijv19@gmail.com", "marielipedreira@hotmail.com",
-        "vanessagarciajimenez87@gmail.com", "luiscacid@gmail.com", "miguelromanrmm@gmail.com",
-        "raquelkmacho@gmail.com", "patripintoalvarez@gmail.com", "alexandrajimenezmontoliu@gmail.com",
-        "pedromarquezpavon58@gmail.com"
+        "delfijv19@gmail.com", "marielipedreira@hotmail.com", "vanessagarciajimenez87@gmail.com",
+        "luiscacid@gmail.com", "miguelromanrmm@gmail.com", "patripintoalvarez@gmail.com",
+        "alexandrajimenezmontoliu@gmail.com", "pedromarquezpavon58@gmail.com"
     ],
     "GESTION": [
         "vsaurod@gmail.com", "mariaquirosmonge5@gmail.com", "vanessagomeztdla@gmail.com",
-        "zoemorcor@gmail.com", "julianayem@gmail.com", "yasminkhalili@gmail.com",
-        "miriamvazquezseoane2000@gmail.com", "monetcacerescc@gmail.com", "maariiamaji@gmail.com",
-        "micastroespejo@gmail.com", "aisacarrerapexe@gmail.com", "csanchezssmm@gmail.com",
-        "maria.concal@gmail.com", "mariachinchurreta@gmail.com", "rocio10460@gmail.com",
-        "manuelmuriel97@gmail.com", "hfdiaz99@gmail.com", "ireneizquierdo22@gmail.com",
-        "manuelsan240902@gmail.com", "pablorpgestion@gmail.com"
+        "zoemorcor@gmail.com", "julianayem@gmail.com", "miriamvazquezseoane2000@gmail.com",
+        "monetcacerescc@gmail.com", "maariiamaji@gmail.com", "micastroespejo@gmail.com",
+        "aisacarrerapexe@gmail.com", "maria.concal@gmail.com", "mariachinchurreta@gmail.com",
+        "hfdiaz99@gmail.com", "ireneizquierdo22@gmail.com", "manuelsan240902@gmail.com",
+        "pablorpgestion@gmail.com"
     ],
     "INVITADO": ["invitado@oposiciona.es", "invitado"]
 }
@@ -1774,10 +1772,14 @@ def verificar_sesion_unica_global():
 
     es_ext = bool(st.session_state.get("es_suscriptor_externo", False))
 
-    # 1. Si es suscriptor externo, verificamos también que siga ACTIVO en caché RAM
+    # 1. Si es suscriptor externo, verificamos que siga ACTIVO; si es alumno interno, que siga en USUARIOS_AUTORIZADOS
     if es_ext:
         datos_gs = obtener_suscriptores_cacheados(forzar_remoto=False).get(em)
         if datos_gs and str(datos_gs.get("ESTADO", "")).upper() != "ACTIVO":
+            _cerrar_sesion_por_expulsion(motivo_baja=True)
+    else:
+        sigue_autorizado = any(em in lista_c for lista_c in USUARIOS_AUTORIZADOS.values())
+        if not sigue_autorizado:
             _cerrar_sesion_por_expulsion(motivo_baja=True)
 
     # 2. Comprobación en 0 ms del token único de sesión activa en memoria compartida del servidor
