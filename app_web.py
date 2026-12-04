@@ -2413,6 +2413,7 @@ if not st.session_state.autenticado:
 
 # === SECCIÓN 2: CATÁLOGO DE TESTS Y PERMISOS POR ROL ===
 NUEVOS_HOY = [
+    "TEMA 28 - REGIMEN ECONOMICO SEG SOCIAL",
     "TEMA 06 - REPASO - VIA EJECUTIVA VF",
     "TEMA 06a - Vía Ejecutiva",
     "TEMA 06b - Vía Ejecutiva",
@@ -2599,6 +2600,7 @@ TESTS_DISPONIBLES = {
             "TEMA 25 EL DERECHO PRESUPUESTARIO": "https://drive.google.com/uc?export=download&id=1laSQ9V_KWQsADQ3ltO9TheF3kHOrlJnF",
             "TEMA 26 EL PRESUPUESTO DE LA SEGURIDAD SOCIAL": "https://drive.google.com/uc?export=download&id=1Iplaf0ltUFrl662NgCKO6ZyO5R8JOVvj",
             "TEMA 27 - EL GASTO PÚBLICO": "https://drive.google.com/uc?export=download&id=1iX-xHCNLPagCeSOwOyyoJy7t_164x3eC",
+            "TEMA 28 - REGIMEN ECONOMICO SEG SOCIAL": "https://drive.google.com/uc?export=download&id=1uIezT8D0AX-0jqc2AkoLEtoTBwwCulJE",
             "TEMA 40 - IGUALDAD": "https://drive.google.com/uc?export=download&id=1tJ3MrhWg8GafmEfT7zX1hqnFNzPFmhAg",
             "TEMA 41 GOBIERNO ABIERTO Y AGENDA 2030": "https://drive.google.com/uc?export=download&id=1eCF7-MBTZ3SWJX2-agLKqQstxSXkdqJ_",
             "TEMA 42 a 50 REPASO LABORAL GENERAL": "https://drive.google.com/uc?export=download&id=1-XZ-qj8ITF0lPkDJMbOWXS2xcku-pAR6",
