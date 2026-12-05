@@ -8523,6 +8523,169 @@ def _obtener_bandeja_reportes_admin():
     """Almacena en memoria del servidor los reportes enviados por los alumnos para que el Admin pueda descargarlos en PDF en 1 clic."""
     return []
 
+def _escapar_html_reporte(texto):
+    txt = str(texto or "")
+    return (
+        txt.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
+
+def _construir_texto_plano_reporte(rep, idx_r=1):
+    """Construye la ficha íntegra en texto plano (usada tanto en el PDF de reporte como en el correo electrónico)."""
+    lineas_bloques = [
+        f"REPORTE DE INCIDENCIA / ERROR EN PREGUNTA #{idx_r} — OPOSICIONA",
+        "=" * 78,
+        f"Fecha y hora: {rep.get('fecha', datetime.now(ZoneInfo('Europe/Madrid')).strftime('%d/%m/%Y %H:%M:%S'))}",
+        f"Alumno que reporta: {rep.get('usuario', 'info@oposiciona.es')}",
+        f"Especialidad / Categoría: {rep.get('especialidad', '')} | {rep.get('categoria', '')}",
+        f"Nombre del Test / Archivo: {rep.get('nombre_test', '')}",
+        f"Tema: {rep.get('tema', '')}",
+        f"Número de Pregunta / Cuestión: {rep.get('num_pregunta', '')}",
+        "-" * 78,
+        "COMENTARIO / INCIDENCIA QUE REPORTA EL ALUMNO:",
+        f"« {rep.get('motivo', '')} »",
+        "-" * 78,
+    ]
+
+    if rep.get("preamble"):
+        lineas_bloques.extend([
+            "PLANTEAMIENTO / PREÁMBULO:",
+            rep.get("preamble", ""),
+            "-" * 78,
+        ])
+
+    lineas_bloques.extend([
+        "ENUNCIADO DE LA PREGUNTA / EPÍGRAFE:",
+        rep.get("enunciado", ""),
+        "-" * 78,
+    ])
+
+    opciones = rep.get("opciones", [])
+    if opciones:
+        lineas_bloques.append("OPCIONES EXTRAÍDAS:")
+        for op_txt in opciones:
+            lineas_bloques.append(f"  {op_txt}")
+        lineas_bloques.extend([
+            "-" * 78,
+            "RESPUESTA QUE DA POR BUENA EL SISTEMA:",
+            rep.get("respuesta_sistema", ""),
+            "-" * 78,
+        ])
+    elif rep.get("es_abierta") or rep.get("respuesta_alumno") or rep.get("valoracion_ia"):
+        lineas_bloques.extend([
+            "RESPUESTA ESCRITA POR EL ALUMNO:",
+            rep.get("respuesta_alumno") or "(Sin respuesta escrita por el alumno)",
+            "-" * 78,
+            "DICTAMEN DE CORRECCIÓN TÉCNICA:",
+            rep.get("valoracion_ia") or "(Aún no se había pulsado Comprobar)",
+            "-" * 78,
+        ])
+
+    lineas_bloques.extend([
+        "EXPLICACIÓN / TEXTO OFICIAL EXTRAÍDO DEL PDF:",
+        rep.get("explicacion", ""),
+        "=" * 78,
+    ])
+    return "\n".join(lineas_bloques)
+
+def _construir_html_email_reporte_completo(rep):
+    """Genera el cuerpo HTML completo y sin recortes del reporte para recibirlo íntegro en info@oposiciona.es."""
+    esc = _escapar_html_reporte
+    fecha_h = esc(rep.get("fecha", ""))
+    usuario_h = esc(rep.get("usuario", ""))
+    esp_cat_h = esc(f"{rep.get('especialidad', '')} | {rep.get('categoria', '')}")
+    test_h = esc(rep.get("nombre_test", ""))
+    tema_h = esc(rep.get("tema", ""))
+    num_p_h = esc(rep.get("num_pregunta", ""))
+    motivo_h = esc(rep.get("motivo", "")).replace("\n", "<br>")
+    preamble_h = esc(rep.get("preamble", "")).replace("\n", "<br>")
+    enunciado_h = esc(rep.get("enunciado", "")).replace("\n", "<br>")
+    explicacion_h = esc(rep.get("explicacion", "")).replace("\n", "<br>")
+    ficha_plana_h = esc(_construir_texto_plano_reporte(rep, idx_r=1))
+
+    bloque_preambulo_html = ""
+    if rep.get("preamble"):
+        bloque_preambulo_html = (
+            "<div style='margin-top:14px; background:#F8FAFC; border:1px solid #CBD5E1; border-radius:8px; padding:12px 14px;'>"
+            "<div style='font-size:12px; font-weight:800; color:#334155; text-transform:uppercase; margin-bottom:6px;'>📋 Planteamiento / Preámbulo</div>"
+            f"<div style='font-size:13.5px; line-height:1.5; color:#0F172A;'>{preamble_h}</div>"
+            "</div>"
+        )
+
+    opciones = rep.get("opciones", [])
+    if opciones:
+        filas_op = []
+        for op_t in opciones:
+            es_corr = str(op_t).startswith("[MARCADA CORRECTA]")
+            bg_op = "#ECFDF5" if es_corr else "#FFFFFF"
+            bd_op = "#10B981" if es_corr else "#E2E8F0"
+            fw_op = "700" if es_corr else "400"
+            filas_op.append(
+                f"<div style='background:{bg_op}; border:1px solid {bd_op}; border-radius:6px; padding:8px 10px; margin-bottom:6px; font-size:13.5px; font-weight:{fw_op}; color:#0F172A;'>"
+                f"{esc(op_t)}</div>"
+            )
+        resp_sis_h = esc(rep.get("respuesta_sistema", ""))
+        bloque_central_html = (
+            "<div style='margin-top:14px;'>"
+            "<div style='font-size:12px; font-weight:800; color:#334155; text-transform:uppercase; margin-bottom:6px;'>🔘 Opciones extraídas</div>"
+            + "".join(filas_op) +
+            "</div>"
+            "<div style='margin-top:12px; background:#EFF6FF; border:1px solid #93C5FD; border-radius:8px; padding:10px 14px;'>"
+            "<div style='font-size:12px; font-weight:800; color:#1E3A8A; text-transform:uppercase; margin-bottom:4px;'>✅ Respuesta que da por buena el sistema</div>"
+            f"<div style='font-size:13.5px; font-weight:700; color:#0F172A;'>{resp_sis_h}</div>"
+            "</div>"
+        )
+    else:
+        resp_al_h = esc(rep.get("respuesta_alumno") or "(Sin respuesta escrita por el alumno)").replace("\n", "<br>")
+        val_ia_h = esc(rep.get("valoracion_ia") or "(Aún no se había pulsado Comprobar)").replace("\n", "<br>")
+        bloque_central_html = (
+            "<div style='margin-top:14px; background:#F8FAFC; border:1px solid #CBD5E1; border-radius:8px; padding:12px 14px;'>"
+            "<div style='font-size:12px; font-weight:800; color:#334155; text-transform:uppercase; margin-bottom:6px;'>✍️ Respuesta escrita por el alumno</div>"
+            f"<div style='font-size:13.5px; line-height:1.5; color:#0F172A;'>{resp_al_h}</div>"
+            "</div>"
+            "<div style='margin-top:12px; background:#EFF6FF; border:1px solid #93C5FD; border-radius:8px; padding:12px 14px;'>"
+            "<div style='font-size:12px; font-weight:800; color:#1E3A8A; text-transform:uppercase; margin-bottom:6px;'>⚖️ Dictamen de corrección técnica</div>"
+            f"<div style='font-size:13.5px; line-height:1.5; color:#0F172A;'>{val_ia_h}</div>"
+            "</div>"
+        )
+
+    return (
+        "<div style='font-family:Arial,Helvetica,sans-serif; color:#1E293B; max-width:740px; margin:0 auto; border:1px solid #CBD5E1; border-radius:10px; overflow:hidden;'>"
+        "<div style='background:#B91C1C; color:#FFFFFF; padding:14px 18px;'>"
+        f"<div style='font-size:17px; font-weight:800;'>🛠️ REPORTE DE INCIDENCIA EN {num_p_h.upper()} — OPOSICIONA</div>"
+        f"<div style='font-size:12.5px; opacity:0.92; margin-top:3px;'>Enviado por {usuario_h} · {fecha_h}</div>"
+        "</div>"
+        "<div style='padding:16px 18px; background:#FFFFFF;'>"
+        "<table style='width:100%; border-collapse:collapse; font-size:13.5px; margin-bottom:14px;'>"
+        f"<tr><td style='padding:5px 8px; border-bottom:1px solid #E2E8F0; width:34%; font-weight:700; color:#475569;'>Alumno que reporta:</td><td style='padding:5px 8px; border-bottom:1px solid #E2E8F0; color:#0F172A;'>{usuario_h}</td></tr>"
+        f"<tr><td style='padding:5px 8px; border-bottom:1px solid #E2E8F0; font-weight:700; color:#475569;'>Especialidad / Categoría:</td><td style='padding:5px 8px; border-bottom:1px solid #E2E8F0; color:#0F172A;'>{esp_cat_h}</td></tr>"
+        f"<tr><td style='padding:5px 8px; border-bottom:1px solid #E2E8F0; font-weight:700; color:#475569;'>Nombre del Test / Archivo:</td><td style='padding:5px 8px; border-bottom:1px solid #E2E8F0; font-weight:700; color:#0F172A;'>{test_h}</td></tr>"
+        f"<tr><td style='padding:5px 8px; border-bottom:1px solid #E2E8F0; font-weight:700; color:#475569;'>Tema:</td><td style='padding:5px 8px; border-bottom:1px solid #E2E8F0; color:#0F172A;'>{tema_h}</td></tr>"
+        f"<tr><td style='padding:5px 8px; border-bottom:1px solid #E2E8F0; font-weight:700; color:#475569;'>Pregunta / Cuestión:</td><td style='padding:5px 8px; border-bottom:1px solid #E2E8F0; font-weight:700; color:#B91C1C;'>{num_p_h}</td></tr>"
+        "</table>"
+        "<div style='background:#FFFBEB; border:2px solid #F59E0B; border-radius:8px; padding:12px 14px;'>"
+        "<div style='font-size:12px; font-weight:800; color:#92400E; text-transform:uppercase; margin-bottom:5px;'>💬 Comentario / Incidencia que reporta el alumno</div>"
+        f"<div style='font-size:14.5px; font-weight:700; line-height:1.5; color:#78350F;'>« {motivo_h} »</div>"
+        "</div>"
+        + bloque_preambulo_html +
+        "<div style='margin-top:14px; background:#F8FAFC; border:1px solid #CBD5E1; border-radius:8px; padding:12px 14px;'>"
+        "<div style='font-size:12px; font-weight:800; color:#334155; text-transform:uppercase; margin-bottom:6px;'>❓ Enunciado de la pregunta / Epígrafe</div>"
+        f"<div style='font-size:14px; font-weight:700; line-height:1.5; color:#0F172A;'>{enunciado_h}</div>"
+        "</div>"
+        + bloque_central_html +
+        "<div style='margin-top:14px; background:#F0FDF4; border:1px solid #86EFAC; border-radius:8px; padding:12px 14px;'>"
+        "<div style='font-size:12px; font-weight:800; color:#166534; text-transform:uppercase; margin-bottom:6px;'>📚 Explicación / Texto oficial extraído del PDF</div>"
+        f"<div style='font-size:13.5px; line-height:1.55; color:#0F172A;'>{explicacion_h}</div>"
+        "</div>"
+        "<details style='margin-top:16px; border:1px dashed #94A3B8; border-radius:8px; padding:10px 12px; background:#F8FAFC;'>"
+        "<summary style='font-size:12.5px; font-weight:700; color:#334155; cursor:pointer;'>📄 Ver ficha íntegra en texto plano (para copiar y pegar directamente)</summary>"
+        f"<pre style='white-space:pre-wrap; word-wrap:break-word; font-family:Consolas,monospace; font-size:11.5px; color:#1E293B; margin-top:10px;'>{ficha_plana_h}</pre>"
+        "</details>"
+        "</div></div>"
+    )
+
 def generar_pdf_reporte_error(datos_rep):
     """
     Genera en memoria un archivo PDF limpio y estructurado (usando PyMuPDF / fitz)
@@ -8532,62 +8695,7 @@ def generar_pdf_reporte_error(datos_rep):
     doc = fitz.open()
 
     for idx_r, rep in enumerate(lista_rep, 1):
-        lineas_Bloques = [
-            f"REPORTE DE INCIDENCIA / ERROR EN PREGUNTA #{idx_r} — OPOSICIONA",
-            "=" * 78,
-            f"Fecha y hora: {rep.get('fecha', datetime.now(ZoneInfo('Europe/Madrid')).strftime('%d/%m/%Y %H:%M:%S'))}",
-            f"Alumno que reporta: {rep.get('usuario', 'info@oposiciona.es')}",
-            f"Especialidad / Categoría: {rep.get('especialidad', '')} | {rep.get('categoria', '')}",
-            f"Nombre del Test / Archivo: {rep.get('nombre_test', '')}",
-            f"Tema: {rep.get('tema', '')}",
-            f"Número de Pregunta / Cuestión: {rep.get('num_pregunta', '')}",
-            "-" * 78,
-            "COMENTARIO / INCIDENCIA QUE REPORTA EL ALUMNO:",
-            f"« {rep.get('motivo', '')} »",
-            "-" * 78,
-        ]
-
-        if rep.get("preamble"):
-            lineas_Bloques.extend([
-                "PLANTEAMIENTO / PREÁMBULO:",
-                rep.get("preamble", ""),
-                "-" * 78,
-            ])
-
-        lineas_Bloques.extend([
-            "ENUNCIADO DE LA PREGUNTA / EPÍGRAFE:",
-            rep.get("enunciado", ""),
-            "-" * 78,
-        ])
-
-        opciones = rep.get("opciones", [])
-        if opciones:
-            lineas_Bloques.append("OPCIONES EXTRAÍDAS:")
-            for op_txt in opciones:
-                lineas_Bloques.append(f"  {op_txt}")
-            lineas_Bloques.extend([
-                "-" * 78,
-                "RESPUESTA QUE DA POR BUENA EL SISTEMA:",
-                rep.get("respuesta_sistema", ""),
-                "-" * 78,
-            ])
-        elif rep.get("respuesta_alumno"):
-            lineas_Bloques.extend([
-                "RESPUESTA ESCRITA POR EL ALUMNO:",
-                rep.get("respuesta_alumno", ""),
-                "-" * 78,
-                "DICTAMEN DE CORRECCIÓN TÉCNICA:",
-                rep.get("valoracion_ia", ""),
-                "-" * 78,
-            ])
-
-        lineas_Bloques.extend([
-            "EXPLICACIÓN / TEXTO OFICIAL EXTRAÍDO DEL PDF:",
-            rep.get("explicacion", ""),
-            "=" * 78,
-        ])
-
-        texto_completo = "\n".join(lineas_Bloques)
+        texto_completo = _construir_texto_plano_reporte(rep, idx_r=idx_r)
         lineas_envueltas = []
         for l_orig in texto_completo.splitlines():
             if not l_orig.strip():
@@ -8680,6 +8788,7 @@ def render_cuadro_reporte_error(q, num_pregunta, ubicacion_key):
         "enunciado": pregunta_txt,
         "opciones": resumen_opciones_txt,
         "respuesta_sistema": correcta_txt,
+        "es_abierta": es_abierta,
         "respuesta_alumno": (stat_q.get("selected") or st.session_state.get(f"open_txt_{num_pregunta - 1}") or "").strip() if es_abierta else "",
         "valoracion_ia": re.sub(r'<[^>]+>', '', (stat_q.get("ai_feedback") or "")).strip() if es_abierta else "",
         "explicacion": exp_limpia,
@@ -8723,33 +8832,38 @@ def render_cuadro_reporte_error(q, num_pregunta, ubicacion_key):
                 pass
 
             correo_remitente = usuario_rep if "@" in usuario_rep else "info@oposiciona.es"
+            asunto_correo = f"🛠️ Reporte {tipo_lbl} {num_pregunta} — {nombre_pdf} ({usuario_rep})"
+            html_reporte_completo = _construir_html_email_reporte_completo(datos_ficha_rep)
+            texto_plano_completo = _construir_texto_plano_reporte(datos_ficha_rep, idx_r=1)
 
             if es_abierta:
                 resp_alumno_env = datos_ficha_rep["respuesta_alumno"] or "Sin respuesta escrita por el alumno"
                 dictamen_env = datos_ficha_rep["valoracion_ia"] or "Aún no se había pulsado Comprobar"
                 payload = {
-                    "_subject": f"Revisar {tipo_lbl} {num_pregunta} ({tema_vis}) - {nombre_pdf}",
+                    "_subject": asunto_correo,
                     "name": f"Alumno Oposiciona ({usuario_rep})",
                     "email": correo_remitente,
                     "_replyto": correo_remitente,
                     "COMENTARIO_DEL_ALUMNO": motivo_limpio,
-                    "ALUMNO_Y_TEMA": f"Alumno: {usuario_rep} | Tema: {tema_vis} | Archivo: {nombre_pdf} ({tipo_lbl} {num_pregunta})",
-                    "ENUNCIADO_PREGUNTA_O_EPIGRAFE": pregunta_txt[:1500],
-                    "RESPUESTA_DEL_ALUMNO": resp_alumno_env[:2500],
-                    "DICTAMEN_DE_CORRECCION": dictamen_env[:2500],
-                    "TEXTO_OFICIAL_REFERENCIA": exp_limpia[:2500],
-                    "message": f"REPORTE DE {usuario_rep}: {motivo_limpio}\n\nTest: {nombre_pdf} ({tipo_lbl} {num_pregunta})\nEnunciado: {pregunta_txt}",
+                    "ALUMNO_Y_TEMA": f"Alumno: {usuario_rep} | Especialidad: {datos_ficha_rep['especialidad']} ({datos_ficha_rep['categoria']}) | Tema: {tema_vis} | Archivo: {nombre_pdf} ({tipo_lbl} {num_pregunta})",
+                    "PLANTEAMIENTO": preamble_txt or "(Sin planteamiento)",
+                    "ENUNCIADO_PREGUNTA_O_EPIGRAFE": pregunta_txt,
+                    "RESPUESTA_DEL_ALUMNO": resp_alumno_env,
+                    "DICTAMEN_DE_CORRECCION": dictamen_env,
+                    "TEXTO_OFICIAL_REFERENCIA": exp_limpia,
+                    "FICHA_COMPLETA": texto_plano_completo,
                     "_template": "table",
                     "_captcha": "false"
                 }
             else:
                 payload = {
-                    "_subject": f"Revisar {tipo_lbl} {num_pregunta} - {nombre_pdf}",
+                    "_subject": asunto_correo,
                     "name": f"Alumno Oposiciona ({usuario_rep})",
                     "email": correo_remitente,
                     "_replyto": correo_remitente,
                     "COMENTARIO_DEL_ALUMNO": motivo_limpio,
-                    "ALUMNO_Y_TEST": f"Alumno: {usuario_rep} | Test: {nombre_pdf} ({tipo_lbl} N. {num_pregunta})" + (f" | {preamble_txt[:400]}" if preamble_txt else ""),
+                    "ALUMNO_Y_TEST": f"Alumno: {usuario_rep} | Especialidad: {datos_ficha_rep['especialidad']} ({datos_ficha_rep['categoria']}) | Test: {nombre_pdf} ({tipo_lbl} {num_pregunta})",
+                    "PLANTEAMIENTO": preamble_txt or "(Sin planteamiento)",
                     "ENUNCIADO_DE_LA_PREGUNTA": pregunta_txt,
                 }
                 for i_opt, texto_opt in enumerate(lista_opciones):
@@ -8757,42 +8871,30 @@ def render_cuadro_reporte_error(q, num_pregunta, ubicacion_key):
                     marca_corr = "[MARCADA CORRECTA] " if i_opt == idx_correcta else ""
                     payload[f"OPCION_{letra_mayus}"] = f"{marca_corr}{texto_opt}"
                 payload["RESPUESTA_QUE_DA_POR_BUENA_EL_SISTEMA"] = correcta_txt
-                payload["EXPLICACION_EXTRAIDA_DEL_PDF"] = exp_limpia[:2500]
-                payload["message"] = (
-                    f"QUE REPORTA EL ALUMNO ({usuario_rep}):\n« {motivo_limpio} »\n\n"
-                    f"TEST: {nombre_pdf} ({tipo_lbl} {num_pregunta})\n"
-                    f"PLANTEAMIENTO: {preamble_txt[:800]}\n\n"
-                    f"ENUNCIADO: {pregunta_txt}\n\n"
-                    f"OPCIONES:\n" + "\n".join(resumen_opciones_txt) + "\n\n"
-                    f"RESPUESTA DADA POR BUENA: {correcta_txt}\n\n"
-                    f"EXPLICACION:\n{exp_limpia[:1500]}"
-                )
+                payload["EXPLICACION_EXTRAIDA_DEL_PDF"] = exp_limpia
+                payload["FICHA_COMPLETA"] = texto_plano_completo
                 payload["_template"] = "table"
                 payload["_captcha"] = "false"
 
             enviado_servidor = False
-            with st.spinner("📨 Enviando reporte a info@oposiciona.es..."):
+            with st.spinner("📨 Enviando reporte completo a info@oposiciona.es..."):
+                # 1) Vía principal directa y propia (Google Apps Script de Oposiciona: HTML completo sin anuncios ni recortes)
                 try:
-                    headers_fs = {
-                        "Accept": "application/json",
-                        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-                        "Referer": "https://test-oposiciona.streamlit.app/",
-                        "Origin": "https://test-oposiciona.streamlit.app",
-                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-                    }
-                    resp_fs = requests.post(
-                        "https://formsubmit.co/ajax/info@oposiciona.es",
-                        data=payload,
-                        headers=headers_fs,
-                        timeout=10
-                    )
-                    if resp_fs.status_code == 200:
-                        datos_fs = resp_fs.json()
-                        if str(datos_fs.get("success", "")).lower() == "true":
+                    if "_llamar_apps_script_suscriptores" in globals():
+                        res_gs_rep = _llamar_apps_script_suscriptores({
+                            "action": "enviar_email",
+                            "destinatario": "info@oposiciona.es",
+                            "asunto": asunto_correo,
+                            "html_body": html_reporte_completo,
+                            "remitente_nombre": f"Reporte Oposiciona ({usuario_rep})",
+                            "reply_to": correo_remitente
+                        })
+                        if isinstance(res_gs_rep, dict) and res_gs_rep.get("ok"):
                             enviado_servidor = True
                 except Exception:
                     enviado_servidor = False
 
+                # 2) Vía de respaldo (FormSubmit AJAX en JSON puro; evita Content-Type urlencoded+charset que vacía $_POST)
                 if not enviado_servidor:
                     try:
                         headers_json = {
@@ -8802,13 +8904,13 @@ def render_cuadro_reporte_error(q, num_pregunta, ubicacion_key):
                             "Origin": "https://test-oposiciona.streamlit.app",
                             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
                         }
-                        resp_fs2 = requests.post(
+                        resp_fs = requests.post(
                             "https://formsubmit.co/ajax/info@oposiciona.es",
                             json=payload,
                             headers=headers_json,
-                            timeout=10
+                            timeout=12
                         )
-                        if resp_fs2.status_code == 200 and str(resp_fs2.json().get("success", "")).lower() == "true":
+                        if resp_fs.status_code == 200 and str(resp_fs.json().get("success", "")).lower() == "true":
                             enviado_servidor = True
                     except Exception:
                         enviado_servidor = False
@@ -8830,25 +8932,19 @@ def render_cuadro_reporte_error(q, num_pregunta, ubicacion_key):
                 payload_json = json.dumps(payload, ensure_ascii=False)
                 components.html(f"""
                 <div id="status_envio" style="font-family:sans-serif; padding:12px; border-radius:6px; background:#e8f5e9; border:2px solid #2e7d32; color:#1b5e20; font-size:14px; font-weight:700; text-align:center;">
-                    ⏳ Enviando reporte a info@oposiciona.es...
+                    ⏳ Enviando reporte completo a info@oposiciona.es...
                 </div>
                 <script>
                 (function() {{
                     var rawData = {payload_json};
-                    var params = new URLSearchParams();
-                    for (var k in rawData) {{
-                        if (Object.prototype.hasOwnProperty.call(rawData, k)) {{
-                            params.append(k, rawData[k]);
-                        }}
-                    }}
                     var box = document.getElementById("status_envio");
                     fetch("https://formsubmit.co/ajax/info@oposiciona.es", {{
                         method: "POST",
                         headers: {{
                             "Accept": "application/json",
-                            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"
+                            "Content-Type": "application/json"
                         }},
-                        body: params.toString()
+                        body: JSON.stringify(rawData)
                     }})
                     .then(function(r) {{ return r.json(); }})
                     .then(function(res) {{
