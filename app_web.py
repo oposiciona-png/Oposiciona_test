@@ -4206,7 +4206,7 @@ def _atomizar_linea_test_fn(raw_line, is_bold):
                     l = pref_antes_exp
 
     m_q_with_a = re.match(
-        r'^((?:#\s*)?(?:Pregunta\s+)?[Rr]?\d{1,3}(?!\d)\s*(?:\.\-|\-\.|\.|\-)\s*["«\'¿¡\(\[]*[A-ZÁÉÍÓÚÑ].*?(?:[:\?\.]))\s+([aA][\)\.\-]\s*[A-ZÁÉÍÓÚÑ¡¿"\'«\d].*)$',
+        r'^((?:#\s*)?(?:Pregunta\s+)?[Rr]?\d{1,3}(?!\d)\s*(?:\.\-|\-\.|\.|\-)\s*["«\'¿¡\(\[]*[A-ZÁÉÍÓÚÑ].*?(?:[:\?\.]))\s+([aA][\)\.\-]\s*(?:(?:\.{2,}|…)\s*\S|[A-ZÁÉÍÓÚÑ¡¿"\'«\d]).*)$',
         l
     )
     if m_q_with_a:
@@ -4223,7 +4223,7 @@ def _atomizar_linea_test_fn(raw_line, is_bold):
         segmentos.append((l, is_bold))
     else:
         partes_opt = re.split(
-            r'(?:(?<=[.?!»"\)\]:])(?<!\b[A-Z]\.)\s*|\s{2,})(?=(?:#\s*)?(?:[a-d]\)\s*|[a-d][\.\-]\s+|[A-D]\)\s*)[A-ZÁÉÍÓÚÑ¡¿"\'«\d])|(?<=[.?!»"])(?<!\bart\.)(?<!\bArt\.)\s+(?=(?:#\s*)?[a-d]\)\s+[a-záéíóúñ]{2,})',
+            r'(?:(?<=[.?!»"\)\]:])(?<!\b[A-Z]\.)\s*|\s{2,})(?=(?:#\s*)?(?:[a-d]\)\s*|[a-d][\.\-]\s+|[A-D]\)\s*)(?:(?:\.{2,}|…)\s*\S|[A-ZÁÉÍÓÚÑ¡¿"\'«\d]))|(?<=[.?!»"])(?<!\bart\.)(?<!\bArt\.)\s+(?=(?:#\s*)?[a-d]\)\s+(?:(?:\.{2,}|…)\s*\S|[a-záéíóúñ]{2,}))',
             l
         )
         for p in partes_opt:
@@ -4379,7 +4379,7 @@ def _parse_test_fn(file_bytes, max_options=None):
                             sb = "bold" in (s.get("font", "") or "").lower() or bool(s.get("flags", 0) & 16)
                             if (
                                 curr_s_txt and
-                                re.match(r'^\s*(?:[a-dA-D][\)\.\-](?:\s+|$)|(?:EXPLICACI[ÓO]N|Justificaci[óo]n\s+legal)\s*:)', st, re.IGNORECASE) and
+                                re.match(r'^\s*(?:[a-dA-D][\)\.\-](?:\s+|$|(?=(?:\.{2,}|…)))|(?:EXPLICACI[ÓO]N|Justificaci[óo]n\s+legal)\s*:)', st, re.IGNORECASE) and
                                 re.search(r'(?:[.?!»"\)\];:]|^[a-dA-D][\)\.\-])\s*$', curr_s_txt.strip()) and
                                 not re.search(r'\b[A-Z]\.\s*$', curr_s_txt.strip())
                             ):
@@ -4394,10 +4394,10 @@ def _parse_test_fn(file_bytes, max_options=None):
                                 if (
                                     curr_s_txt and
                                     not curr_s_txt.endswith((" ", "\t", "\n")) and
-                                    not st.startswith((" ", "\t", "\n", ".", ",", ";", ":", ")", "?")) and
+                                    not st.startswith((" ", "\t", "\n", ",", ";", ":", ")", "?")) and
                                     (
                                         re.match(r'^(?:#\s*)?(?:[a-dA-D][\)\.\-]|[Rr]?\d{1,3}[\.\-])$', curr_s_txt.strip()) or
-                                        re.match(r'^(?:[a-dA-D][\)\.\-]\s+|(?:EXPLICACI[ÓO]N|Justificaci[óo]n\s+legal)\s*:)', st.strip(), re.IGNORECASE)
+                                        re.match(r'^(?:[a-dA-D][\)\.\-]\s*|(?:EXPLICACI[ÓO]N|Justificaci[óo]n\s+legal)\s*:)', st.strip(), re.IGNORECASE)
                                     )
                                 ):
                                     curr_s_txt += " " + st
@@ -4474,7 +4474,9 @@ def _parse_test_fn(file_bytes, max_options=None):
         r'^(?:#\s*)?(?:Pregunta\s+)?([Rr]?\d{1,3})(?!\d)\s*(?:(?:\.\-|\-\.|\.|\-)\s*(["«\'¿¡\(\[]*[A-ZÁÉÍÓÚÑ].*)|([¿¡\[][A-ZÁÉÍÓÚÑ].*))$'
     )
     pat_opt_empty = re.compile(r'^(?:#\s*)?([a-dA-D])[\)\.\-]\s*$')
-    pat_opt = re.compile(r'^(?:#\s*)?([a-dA-D]\)\s*(?=[A-ZÁÉÍÓÚÑ¡¿"\'«\d])|[a-d]\)\s+(?=[a-záéíóúñ]{2,}\b)|[a-dA-D][\.\-]\s+)(.+)$')
+    pat_opt = re.compile(
+        r'^(?:#\s*)?([a-dA-D]\)\s*(?=(?:\.{2,}|…)\s*\S|[A-ZÁÉÍÓÚÑ¡¿"\'«\d])|[a-d]\)\s+(?=[a-záéíóúñ]{2,}\b)|[a-dA-D][\.\-]\s+)(.+)$'
+    )
     pat_exp = re.compile(
         r'^(?:#\s*)?(?:EXPLICACI[ÓO]N(?:\s+DETALLADA|\s+Y\s+JUSTIFICACI[ÓO]N\s+LEGAL|\s+Y\s+BASE\s+LEGAL|\s+PARA\s+ESTUDIO|\s*\([^)]*\))?(?:\s*[:\.]\s*|\s+(?=[A-ZÁÉÍÓÚÑ"«¡¿]))|Justificaci[óo]n\s+legal\s*:\s*|(?:Respuesta(?:\s+correcta)?|Soluci[óo]n)\s*:\s*)(.*)$',
         re.IGNORECASE
@@ -4621,8 +4623,16 @@ def _parse_test_fn(file_bytes, max_options=None):
             num_cand = int(token_q[1:]) if es_reserva_r else int(token_q)
             cuerpo_cand = (m_q.group(2) or m_q.group(3) or "").strip()
 
+            q_txt_acum = (curr_q.get("question_text") or "").strip() if curr_q is not None else ""
+            q_desbordada_con_exp = bool(
+                re.search(r'EXPLICACI[ÓO]N\s*:', q_txt_acum, re.IGNORECASE) or
+                re.search(r'\(p[áa]ginas?\s+\d+[^)]*,\s*tema\s+[^)]+\)\s*$', q_txt_acum, re.IGNORECASE)
+            )
             en_enunciado_sin_opciones = (
-                state == "QUESTION" and curr_q is not None and len(curr_q.get("options", [])) == 0
+                state == "QUESTION" and
+                curr_q is not None and
+                len(curr_q.get("options", [])) == 0 and
+                not q_desbordada_con_exp
             )
             en_mitad_opciones_incompletas = (
                 state == "OPTIONS" and curr_q is not None and len(curr_q.get("options", [])) < 2
@@ -4637,7 +4647,7 @@ def _parse_test_fn(file_bytes, max_options=None):
                 re.match(r'^(?:Hasta\s+\d|De\s+\d|M[áa]s\s+de\s+\d|Importe\s+integrable|Exclusi[óo]n\s+legal|Prescripci[óo]n\s*:|El\s+titular\s+de\s+la\s+Subdirecci[óo]n|S[óo]lo\s+en\s+el\s+caso\s+de\s+que\s+el\s+aplazamiento|Recargo\s+del\s+\d+\s+por\s+ciento|El\s+plazo\s+reglamentario\s+de\s+ingreso\s+de\s+los\s+capitales|Transcurrido\s+el\s+plazo\s+reglamentario\s+de\s+ingreso)', cuerpo_cand, re.IGNORECASE)
             )
 
-            es_primera_o_reserva = (curr_q is None or es_reserva_r)
+            es_primera_o_reserva = (curr_q is None or es_reserva_r or q_desbordada_con_exp)
             es_correlativa_n_mas_1 = (
                 curr_q is not None and
                 (state == "EXPLANATION" or len(curr_q.get("options", [])) >= 2) and
