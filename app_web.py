@@ -2441,7 +2441,7 @@ def clave_orden_natural_test(nombre_test, categoria=""):
       - En EXAMENES: 1.º Novedades (✨), 2.º Exámenes Oficiales, 3.º Presenciales/Sábados/Domingos, 4.º Exámenes de Repaso.
       - En el resto de categorías:
         * Ordena numéricamente por número de tema (01, 02A..02D, 03, ..., 69, 70, 73, 74, 75).
-        * Los repasos globales de bloque amplio (ej. 'TEMA 42 a 50 REPASO') se sitúan al cierre de dicho bloque (tras el Tema 50).
+        * Siempre ordena estrictamente por el primer número de tema (y en caso de empate con un rango como 'TEMA 42 a 50', junto al Tema 42).
         * Dentro de cada tema: 1.º Temario Base (ordenando 06a -> 06b, 08A IT -> 08 IP, Tema puro -> Test+Supuestos)
           y justo detrás los REPASOS en orden correlativo (REPASO / REPASO 1 -> REPASO 2 -> REPASO 3).
     """
@@ -2478,12 +2478,8 @@ def clave_orden_natural_test(nombre_test, categoria=""):
 
     orden_subletra = (0, subletra) if subletra else (1, "")
 
-    if (n2 - n1) >= 3 and es_repaso:
-        n_principal = n2
-        orden_rango = 1
-    else:
-        n_principal = n1
-        orden_rango = 0 if n2 == n1 else 1
+    n_principal = n1
+    orden_rango = 0 if n2 == n1 else 1
 
     return (0, n_principal, orden_rango, n2, es_repaso, es_mixto_sup, orden_subletra, num_rep, t_norm)
 
@@ -2680,6 +2676,7 @@ TESTS_DISPONIBLES = {
             "TEMA 41 GOBIERNO ABIERTO Y AGENDA 2030": "https://drive.google.com/uc?export=download&id=1eCF7-MBTZ3SWJX2-agLKqQstxSXkdqJ_",
             "TEMA 42 EL DERECHO DEL TRABAJO": "https://drive.google.com/uc?export=download&id=1ARQ8PoNtyTykdcbixOxWgEr4SZ7sZV6c",
             "TEMA 42 REPASO DERECHO DEL TRABAJO GENERAL": "https://drive.google.com/uc?export=download&id=1_CNXYhEr-9WeBn-w9TA-iH3fG8VwII_N",
+            "TEMA 42 a 50 REPASO LABORAL GENERAL": "https://drive.google.com/uc?export=download&id=1-XZ-qj8ITF0lPkDJMbOWXS2xcku-pAR6",
             "TEMA 43 CONVENIOS COLECTIVOS": "https://drive.google.com/uc?export=download&id=11uc4s9pZP5-vAnbUY7klhQOVR10rCpYg",
             "TEMA 43 REPASO CONVENIOS COLECTIVOS GENERAL": "https://drive.google.com/uc?export=download&id=1euDzEZfvjhx_3jGFaTo5kbNBP7aynypY",
             "TEMA 44 CONTRATOS": "https://drive.google.com/uc?export=download&id=1LRLQAx8Ql3MnMEe1kksaBQIiXUvuR2VT",
@@ -2697,7 +2694,6 @@ TESTS_DISPONIBLES = {
             "TEMA 49 REPASO DESPIDO GENERAL": "https://drive.google.com/uc?export=download&id=1FXOlDF71QbID0Z9THcf8hO899XIWjtyu",
             "TEMA 49 y 50 DESPIDO Y HUELGA": "https://drive.google.com/uc?export=download&id=1FFt9QtwAeTz-U0VvCZQMaf15xS4s33bd",
             "TEMA 50 REPASO CONFLICTOS COLECTIVOS GENERAL": "https://drive.google.com/uc?export=download&id=10A9Fx_wO7Y-_Mw27YxR153ketgZ3WUB_",
-            "TEMA 42 a 50 REPASO LABORAL GENERAL": "https://drive.google.com/uc?export=download&id=1-XZ-qj8ITF0lPkDJMbOWXS2xcku-pAR6",
         },
         "SUPUESTOS": {
             "Elige un test de supuestos...": None,
@@ -9070,8 +9066,6 @@ def clave_orden_grupo_tema(nombre_grupo):
         return (1, 9999, 0, 9999, g_norm)
     n1 = nums[0]
     n2 = nums[1] if len(nums) > 1 else n1
-    if (n2 - n1) >= 3:
-        return (0, n2, 1, n2, g_norm)
     return (0, n1, 0 if n2 == n1 else 1, n2, g_norm)
 
 def obtener_grupo_tema(nombre_test, categoria):
@@ -11731,4 +11725,5 @@ else:
     c2_b.button(lbl_cambiar, key="btn_sub_bot", on_click=action_subir_otro, use_container_width=True)
     c3_b.button("🚪 Finalizar Sesión", key="btn_out_bot", on_click=action_finalizar_sesion, use_container_width=True, type="primary")
 # === FIN SECCIÓN 5C ===
+
 
