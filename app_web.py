@@ -2434,6 +2434,68 @@ NUEVOS_HOY = [
     "TEMA 69 - RECAUDACIÓN VOLUNTARIA",
 ]
 
+def clave_orden_natural_test(nombre_test, categoria=""):
+    """
+    Ordena automáticamente cualquier tema, repaso, supuesto o examen de forma natural y pedagógica,
+    sin importar en qué orden o formato (mayúsculas, guiones bajos, puntos) se pegue en TESTS_DISPONIBLES:
+      - En EXAMENES: 1.º Novedades (✨), 2.º Exámenes Oficiales, 3.º Presenciales/Sábados/Domingos, 4.º Exámenes de Repaso.
+      - En el resto de categorías:
+        * Ordena numéricamente por número de tema (01, 02A..02D, 03, ..., 69, 70, 73, 74, 75).
+        * Los repasos globales de bloque amplio (ej. 'TEMA 42 a 50 REPASO') se sitúan al cierre de dicho bloque (tras el Tema 50).
+        * Dentro de cada tema: 1.º Temario Base (ordenando 06a -> 06b, 08A IT -> 08 IP, Tema puro -> Test+Supuestos)
+          y justo detrás los REPASOS en orden correlativo (REPASO / REPASO 1 -> REPASO 2 -> REPASO 3).
+    """
+    t_raw = (nombre_test or "").strip()
+    if not t_raw or t_raw.lower().startswith("elige un test"):
+        return (-1,)
+
+    t_norm = ''.join(c for c in unicodedata.normalize('NFD', t_raw.lower()) if unicodedata.category(c) != 'Mn')
+
+    if categoria == "EXAMENES":
+        es_destacado = 0 if ("✨" in t_raw or "novedad" in t_norm) else 1
+        tipo_ex = 0 if "oficial" in t_norm else (1 if "repaso" not in t_norm else 2)
+        return (0, es_destacado, tipo_ex, t_norm)
+
+    m = re.match(
+        r'^temas?[_\.\-\s]*0*(\d+)([a-z]?)(?:\s*(?:a|y|\-|al)\s*0*(\d+))?(?![0-9a-z])',
+        t_norm
+    )
+    if not m:
+        return (1, 9999, 0, 9999, 1, 1, (1, ""), 0, t_norm)
+
+    n1 = int(m.group(1))
+    subletra = (m.group(2) or "").lower()
+    n2 = int(m.group(3)) if m.group(3) else n1
+
+    es_repaso = 1 if re.search(r'\brepaso\b', t_norm) else 0
+    es_mixto_sup = 1 if ("test y supuestos" in t_norm and not es_repaso) else 0
+
+    num_rep = 1
+    if es_repaso:
+        m_r = re.search(r'\brepaso(?:\s+[a-z0-9_]+){0,5}?\s+(\d+)\b|\brepaso\s*(\d+)\b', t_norm)
+        if m_r:
+            num_rep = int(m_r.group(1) or m_r.group(2))
+
+    orden_subletra = (0, subletra) if subletra else (1, "")
+
+    if (n2 - n1) >= 3 and es_repaso:
+        n_principal = n2
+        orden_rango = 1
+    else:
+        n_principal = n1
+        orden_rango = 0 if n2 == n1 else 1
+
+    return (0, n_principal, orden_rango, n2, es_repaso, es_mixto_sup, orden_subletra, num_rep, t_norm)
+
+def ordenar_diccionario_tests_categoria(dic_cat, categoria=""):
+    if not isinstance(dic_cat, dict):
+        return {}
+    items_ordenados = sorted(
+        dic_cat.items(),
+        key=lambda kv: (-1,) if kv[1] is None else clave_orden_natural_test(kv[0], categoria)
+    )
+    return dict(items_ordenados)
+
 TESTS_DISPONIBLES = {
     "ADMINISTRATIVOS": {
         "ESPECIFICO": {
@@ -2444,17 +2506,17 @@ TESTS_DISPONIBLES = {
             "TEMA 02C ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1QGfK-_TUQhjbQddcTM9uARR0OHX-KIjw",
             "TEMA 02D ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1X6qx6h8AQS9gD7oGTHf9_GDsvCCXv5NT",
             "TEMA 03 AFILIACION ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1fhJxtDHNTVgEIjQYRPGDsuIMiqRC4SBQ",
-            "TEMA 04 - TEST Y SUPUESTOS COTIZACION ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1Tpw0hJ1Vpc8d9KGe6TffL-FRqGoWPTML",
             "Tema 04 COTIZACION ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1oirjNXzELp4sCZ-2woU6SU-aLVZT2Lpi",
+            "TEMA 04 - TEST Y SUPUESTOS COTIZACION ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1Tpw0hJ1Vpc8d9KGe6TffL-FRqGoWPTML",
             "TEMA 05a - RECAUDACIÓN VOLUNTARIA": "https://drive.google.com/uc?export=download&id=1DRsCORMz-vUTATK-mnQwjIp4Q9CD0azF",
             "TEMA 05b - RECAUDACIÓN VOLUNTARIA": "https://drive.google.com/uc?export=download&id=1IIdZ6GXdOF72zaYad1iKYPxpEquRZheD",
-            "TEMA 06 - REPASO - VIA EJECUTIVA VF": "https://drive.google.com/uc?export=download&id=18Gn3X2medsaKtxTNVfaVWO2jdKoRAR9v",
             "TEMA 06a - Vía Ejecutiva": "https://drive.google.com/uc?export=download&id=1nGYKodPPIWVF6sDlQgY0T2cunvY1Pdj1",
             "TEMA 06b - Vía Ejecutiva": "https://drive.google.com/uc?export=download&id=1-J3qoouefVB4WuniadFn61PHjGkuXrtN",
+            "TEMA 06 - REPASO - VIA EJECUTIVA VF": "https://drive.google.com/uc?export=download&id=18Gn3X2medsaKtxTNVfaVWO2jdKoRAR9v",
+            "TEMA 08A IT ACTUALIZADO": "https://drive.google.com/uc?export=download&id=10QRftoDQI2qIN7ANeF_Nc689wlhyzDWc",
             "TEMA 08 IP ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1JUb9ndQ7MIaTagpQztXnrv1rsVxTE6im",
             "TEMA 08 REPASO 1 IT E IP ESPECÍFICO ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1M3rydnWydxk_IkiL5-M3lOb8YrHASHXk",
             "TEMA 08 REPASO 2 IT E IP ESPECÍFICO ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1mbLqDw1Z30I5BNVEXRDdAiUuBya9jn1G",
-            "TEMA 08A IT ACTUALIZADO": "https://drive.google.com/uc?export=download&id=10QRftoDQI2qIN7ANeF_Nc689wlhyzDWc",
             "TEMA 09 NYCM ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1ns2r9zRvdbcTT3PqY1atS1RIUeVPFDpH",
             "TEMA 09 REPASO 1 NYCM ESPECÍFICO ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1vw0GIL5VZKbGH4jNafCi2DvrY8dqgCNJ",
             "TEMA 09 REPASO 2 NYCM ESPECÍFICO ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1HBpE6Xo0pljlQMvc2ny5kdz3EHgRkokG",
@@ -2474,12 +2536,12 @@ TESTS_DISPONIBLES = {
             "✨ NOVEDADES RDL 31_2026 adm": "https://drive.google.com/uc?export=download&id=1B0Ff30-Hao-HsG2CkXTHYiuJ-1tkQwmK",
             "EXAMEN OFICIAL 2023 ACTUALIZADO A 2026 (RDL 31_2026)": "https://drive.google.com/uc?export=download&id=1WbIpgWBSDDPY9A6a6J5rKGVYgR72p8IT",
             "EXAMEN OFICIAL 2026 B ROJO ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1VRUncb1rKn8O1cIOiIqZAEaVmkfSvC5l",
-            "EXAMEN REPASO 1 TEMA 01 a 14 GENERAL ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1qEfrgrJeiJnH29GpjyEf8Ya0pwoyiJWw",
-            "EXAMEN REPASO 1 TEMA 08 a 12 ESPECIFICO ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1m06sF7_F_sZVlfRQq3Uv0egrvo44gcmX",
-            "EXAMEN REPASO TEMA 2 COMPLETO ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1sixOo5p9R_WeuL_mg8LliJScO1ljnNV0",
             "EXAMEN SABADO 31 OCTUBRE 2026": "https://drive.google.com/uc?export=download&id=1Yh_1mNSQNgQ6m-L-V2r6gaahKoWar0Oi",
             "SABADO 10 OCT 2026 ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1qtDZt9e2KsrnvElHWkSaN3wYnI1gT9Eq",
             "SABADO 5 SEP 2026 ACTUALIZADO": "https://drive.google.com/uc?export=download&id=17KWYOcGCSQR49cR7KMwqOKFi6QDsPkbh",
+            "EXAMEN REPASO 1 TEMA 01 a 14 GENERAL ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1qEfrgrJeiJnH29GpjyEf8Ya0pwoyiJWw",
+            "EXAMEN REPASO 1 TEMA 08 a 12 ESPECIFICO ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1m06sF7_F_sZVlfRQq3Uv0egrvo44gcmX",
+            "EXAMEN REPASO TEMA 2 COMPLETO ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1sixOo5p9R_WeuL_mg8LliJScO1ljnNV0",
         },
         "GENERAL": {
             "Elige un test de general...": None,
@@ -2519,9 +2581,9 @@ TESTS_DISPONIBLES = {
             "TEMA 04 -COTIZACION": "https://drive.google.com/uc?export=download&id=1CobeZShnSVnriCyQ29R6Ruf6flXJFc8K",
             "TEMA 05a - RECAUDACIÓN VOLUNTARIA": "https://drive.google.com/uc?export=download&id=1Dg0mSgZ3lAO0sALJqZxvvLEZNrsOjflt",
             "TEMA 05b - RECAUDACIÓN VOLUNTARIA": "https://drive.google.com/uc?export=download&id=1Jb33e80VQcWQbMiOJ-aIqsgv7o9Mwkr-",
-            "TEMA 06 REPASO VIA EJECUTIVA CLASE": "https://drive.google.com/uc?export=download&id=1V-cSENKqeKkfIRR_nx5lUdOr-KhpHJnC",
             "TEMA 06a - Vía Ejecutiva": "https://drive.google.com/uc?export=download&id=1UpfJo03ORCbwtHa3WSRGC597iaXUdSA1",
             "TEMA 06b - Vía Ejecutiva": "https://drive.google.com/uc?export=download&id=10hMcdCXLKMauUYpSadFYvFxHzAY3IvyK",
+            "TEMA 06 REPASO VIA EJECUTIVA CLASE": "https://drive.google.com/uc?export=download&id=1V-cSENKqeKkfIRR_nx5lUdOr-KhpHJnC",
             "TEMA 08A INCAPACIDAD TEMPORAL": "https://drive.google.com/uc?export=download&id=10ziheihr-60JoLiEvTi17QkXQS3DWGrV",
             "TEMA 08B INCAPACIDAD PERMANENTE": "https://drive.google.com/uc?export=download&id=1cnrn-ZkaRGPfstuoZ9RA1ofp-YO1NFbi",
             "TEMA 09 NYCM": "https://drive.google.com/uc?export=download&id=1i0P4bsfLb6jN0GeqSlwe72YZi-bqVwuk",
@@ -2562,8 +2624,8 @@ TESTS_DISPONIBLES = {
             "TEMA 54 - TEST - ACCIDENTE DE TRABAJO ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1c2KfUMB2teOEKxN8y_gVZyKxUNdDT5Bb",
             "TEMA 55 ACCIÓN PROTECTORA CONTENIDO Y CLASIFICACIÓN DE LAS PRESTACIONES ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1oN_zQjZndYyv6Vqb23RSwnbc3kOLr_qG",
             "TEMA 55 REPASO PRESTACIONES ESPECÍFICO ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1-s-CC-bmKNxORvrB_fojQJzYri0ghLnm",
-            "TEMA 56 REPASO ACCION PROTECTORA ESPECÏFICO ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1KemtXXZhcBEjA_D3-4MzrVqMcX3LTprK",
             "TEMA 56 REQUISITOS GENERALES DE LAS PRESTACIONES ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1dNoTqgXlXHmNK1YJEZVMb5K6ml5gKv9V",
+            "TEMA 56 REPASO ACCION PROTECTORA ESPECÏFICO ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1KemtXXZhcBEjA_D3-4MzrVqMcX3LTprK",
             "TEMA 57 INCAPACIDAD TEMPORAL ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1X5vyIIDpecxuu3OjUSg5UM3bOVjgKFjd",
             "TEMA 57 REPASO INCAPACIDAD TEMPORAL ESPECÍFICO ACTUALIZADO": "https://drive.google.com/uc?export=download&id=13H8QscCgfCTJ2HPCmNwE7g_1pmn2WPWX",
             "TEMA 58 REPASO NACIMIENTO Y CUIDADO DEL MENOR ESPECÍFICO ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1Vpa3ITJ-U-gT53nfJBZFbW7M-5QSMbZm",
@@ -2575,24 +2637,24 @@ TESTS_DISPONIBLES = {
             "TEMA 62 MUERTE Y SUPERVIVENCIA ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1z0iTZLKWW49SF_TDCZ5TzAikHIw0Dl96",
             "TEMA 62 REPASO MUERTE SUPERVIVENCIA ESPECÍFICO ACTUALIZADO": "https://drive.google.com/uc?export=download&id=18UwNzRcHE-XTJWy8Va58krL_65MNgQEZ",
             "TEMA 64 IMV REPASO ESPECÍFICO ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1fsmjqL8jeCPS_mMLP0Svuq3IWAr_BVd-",
-            "TEMA 67 - REPASO 1 - COTIZACION ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1XfUA3JPXNS3AiDLU0x3m18D2FV8aLuR2",
             "Tema 67 COTIZACION ACTUALIZADO": "https://drive.google.com/uc?export=download&id=10oRTI6Rw_yF0yFZTQXhP8f8cHrZUWxK6",
+            "TEMA 67 - REPASO 1 - COTIZACION ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1XfUA3JPXNS3AiDLU0x3m18D2FV8aLuR2",
             "TEMA 68 - GESTION RECAUDATORIA": "https://drive.google.com/uc?export=download&id=1ciJMrMtlDhBGQz-Vijo-_XUnvFhCpXVb",
             "TEMA 69 LA RECAUDACION EN PERIODO VOLUNTARIO": "https://drive.google.com/uc?export=download&id=1XTCIwNZ2LI_ObF6gtSeuCTqzb9PcOgX3",
+            "TEMA_70_VIA_EJECUTIVA VF": "https://drive.google.com/uc?export=download&id=1_OL8FeQdgQyRueqE7-haPeA52h64TvqY",
             "TEMA 73 - LOS REGIMENES ESPECIALES DE LA S SOCIAL ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1gHCYu7-PUSZB34e4IFlG5twCQJ8r9rXm",
             "TEMA 73 - REPASO 1 - REGIMES ESPECIALES INTEGRADO EN RG ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1Cct-h4j1Pn9g5YUg27ihZ0bNk9dKNUQO",
             "TEMA 74 - RETA, SETA Y MAR ACTUALIZADO": "https://drive.google.com/uc?export=download&id=18N_VW51u8AsyPx57fBzQ9TUAacy4YEw6",
             "TEMA 74.- REPASO 1 - RETA SETA Y MAR ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1IKx62YjsGUH_Ph7hAsYDcBreVWAuJ7SA",
             "TEMA 75 - MINERIA - SEGURO ESCOLAR FUNCIONARIOS ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1syZMOnCoJ3MEydEK2r7Due7b37FM9ywt",
             "TEMA 75- REPASO 1 - MINERÍA DEL CARBÓN - SEGURO ESCOLAR - FUNCIONARIOS ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1fM7zE6644urC4osPFd_zJCzQpbdlteB3",
-            "TEMA_70_VIA_EJECUTIVA VF": "https://drive.google.com/uc?export=download&id=1_OL8FeQdgQyRueqE7-haPeA52h64TvqY",
         },
         "EXAMENES": {
             "Elige un test de examenes...": None,
             "✨NOVEDADES RDL_31_2026 gestion": "https://drive.google.com/uc?export=download&id=1Sfsqc1wV7rCfTaaoVbWOOLlDai5f7sMm",
+            "Examen oficial 17 de mayo de 2026 ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1sZT_v_KQE1R0kyKxojAbpxMssu9vkdnG",
             "DOMINGO 11 OCT 2026 ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1cQ9aPHfcpZmJrP3nOv52GNaY3ag9KVZ0",
             "DOMINGO 6 SEP 2026 ACTUALIZADO": "https://drive.google.com/uc?export=download&id=17Sn2tH9MnBKs4waafXN5NvLEJW8Dieq4",
-            "Examen oficial 17 de mayo de 2026 ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1sZT_v_KQE1R0kyKxojAbpxMssu9vkdnG",
             "EXAMEN PRESENCIAL 01 NOV 2026": "https://drive.google.com/uc?export=download&id=1H6gXzNqQlleHzWOq_4N32wiGR7sZPHWP",
             "EXAMEN REPASO 1 TEMA 42 a 50 GENERAL ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1h_08kcGUlybuOk-VXUA6Ca6h11UFWBT2",
             "EXAMEN REPASO 1 TEMA 55 a 65 ESPECÍFICO ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1jwafdNNaw4H9IgkjW7-TJgzcSaUkKFHm",
@@ -2616,26 +2678,26 @@ TESTS_DISPONIBLES = {
             "TEMA 30 - ADAPTACIONES DEL PLAN GENERAL": "https://drive.google.com/uc?export=download&id=1DFWFoOCP7oVNOKRhdAr1MCyY8CSW1M3j",
             "TEMA 40 - IGUALDAD": "https://drive.google.com/uc?export=download&id=1tJ3MrhWg8GafmEfT7zX1hqnFNzPFmhAg",
             "TEMA 41 GOBIERNO ABIERTO Y AGENDA 2030": "https://drive.google.com/uc?export=download&id=1eCF7-MBTZ3SWJX2-agLKqQstxSXkdqJ_",
-            "TEMA 42 a 50 REPASO LABORAL GENERAL": "https://drive.google.com/uc?export=download&id=1-XZ-qj8ITF0lPkDJMbOWXS2xcku-pAR6",
             "TEMA 42 EL DERECHO DEL TRABAJO": "https://drive.google.com/uc?export=download&id=1ARQ8PoNtyTykdcbixOxWgEr4SZ7sZV6c",
             "TEMA 42 REPASO DERECHO DEL TRABAJO GENERAL": "https://drive.google.com/uc?export=download&id=1_CNXYhEr-9WeBn-w9TA-iH3fG8VwII_N",
             "TEMA 43 CONVENIOS COLECTIVOS": "https://drive.google.com/uc?export=download&id=11uc4s9pZP5-vAnbUY7klhQOVR10rCpYg",
             "TEMA 43 REPASO CONVENIOS COLECTIVOS GENERAL": "https://drive.google.com/uc?export=download&id=1euDzEZfvjhx_3jGFaTo5kbNBP7aynypY",
             "TEMA 44 CONTRATOS": "https://drive.google.com/uc?export=download&id=1LRLQAx8Ql3MnMEe1kksaBQIiXUvuR2VT",
             "TEMA 44 REPASO CONTRATOS GENERAL": "https://drive.google.com/uc?export=download&id=1IBvudhfW61OhkBC_MZuTskWyEoLjcIJR",
-            "TEMA 45 REPASO SALARIO Y JORNADA 2 GENERAL ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1FX3BQmFY5JNJtcTERwUFoLF9RA4F0pnw",
-            "TEMA 45 REPASO SALARIO Y JORNADA GENERAL": "https://drive.google.com/uc?export=download&id=1QbifFgtRs2xui2vOPNeLbtBW5uVGTZE_",
             "TEMA 45 SALARIO Y JORNADA": "https://drive.google.com/uc?export=download&id=1RRl35OdPYxOVs4f2L1GZkQO4EAgZoSWm",
+            "TEMA 45 REPASO SALARIO Y JORNADA GENERAL": "https://drive.google.com/uc?export=download&id=1QbifFgtRs2xui2vOPNeLbtBW5uVGTZE_",
+            "TEMA 45 REPASO SALARIO Y JORNADA 2 GENERAL ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1FX3BQmFY5JNJtcTERwUFoLF9RA4F0pnw",
             "TEMA 46 MODIFICACIÓN SUSTANCIAL": "https://drive.google.com/uc?export=download&id=1LGFdvQcFjuinwdXWf6AM66QKoOL9_dn6",
-            "TEMA 46 REPASO PODER DE DIRECCIÓN 2 GENERAL ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1ldFdccng8WcRE1kdua-WcmxvmE3k_JyO",
             "TEMA 46 REPASO PODER DE DIRECCIÓN GENERAL": "https://drive.google.com/uc?export=download&id=1tz8uIUPD5Re1GgzgUh2TjhVryNeZGj-I",
-            "TEMA 47 REPASO SUSPENSIÓN DEL CONTRATO GENERAL ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1o7JnwcNBFN_81VZWRbVDIQL2Mx72kexY",
+            "TEMA 46 REPASO PODER DE DIRECCIÓN 2 GENERAL ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1ldFdccng8WcRE1kdua-WcmxvmE3k_JyO",
             "TEMA 47 SUSPENSIÓN": "https://drive.google.com/uc?export=download&id=1-kTGpXGLGBbbdKe26Lhq9gPXxZKCc44L",
+            "TEMA 47 REPASO SUSPENSIÓN DEL CONTRATO GENERAL ACTUALIZADO": "https://drive.google.com/uc?export=download&id=1o7JnwcNBFN_81VZWRbVDIQL2Mx72kexY",
             "Tema 48 - Extinción del Contrato": "https://drive.google.com/uc?export=download&id=1mbE4W0EnqJa9IosTYk2iEHbs2aBQOFdH",
             "TEMA 48 REPASO DESPIDO COLECTIVO GENERAL": "https://drive.google.com/uc?export=download&id=1N66XYQvXIWdiEbd7B3E_yFn97a4nnf-_",
             "TEMA 49 REPASO DESPIDO GENERAL": "https://drive.google.com/uc?export=download&id=1FXOlDF71QbID0Z9THcf8hO899XIWjtyu",
             "TEMA 49 y 50 DESPIDO Y HUELGA": "https://drive.google.com/uc?export=download&id=1FFt9QtwAeTz-U0VvCZQMaf15xS4s33bd",
             "TEMA 50 REPASO CONFLICTOS COLECTIVOS GENERAL": "https://drive.google.com/uc?export=download&id=10A9Fx_wO7Y-_Mw27YxR153ketgZ3WUB_",
+            "TEMA 42 a 50 REPASO LABORAL GENERAL": "https://drive.google.com/uc?export=download&id=1-XZ-qj8ITF0lPkDJMbOWXS2xcku-pAR6",
         },
         "SUPUESTOS": {
             "Elige un test de supuestos...": None,
@@ -2657,6 +2719,10 @@ TESTS_DISPONIBLES = {
         },
     },
 }
+
+for _esp_k, _cats_d in TESTS_DISPONIBLES.items():
+    for _cat_k in list(_cats_d.keys()):
+        _cats_d[_cat_k] = ordenar_diccionario_tests_categoria(_cats_d[_cat_k], _cat_k)
 
 TESTS_DISPONIBLES_COMPLETO = TESTS_DISPONIBLES
 
@@ -2700,7 +2766,7 @@ def obtener_tests_segun_rol():
         catalogo_filtrado[esp] = {}
         for cat in orden_categorias.get(esp, list(cats.keys())):
             if cat in cats:
-                catalogo_filtrado[esp][cat] = dict(cats[cat])
+                catalogo_filtrado[esp][cat] = ordenar_diccionario_tests_categoria(cats[cat], cat)
     return catalogo_filtrado
 # === FIN SECCIÓN 2 ===
 
@@ -5190,7 +5256,7 @@ def _atomizar_linea_supuesto_test_seguro(raw_line, is_bold):
         l = m_q_with_a.group(2).strip()
 
     partes_opt = re.split(
-        r'(?:(?<=[.?!»"\)\];:])(?<!\b[A-Z]\.)\s*|\s{2,})(?=(?:#\s*)?(?:[a-d]\)\s*|[a-d][\.\-]\s+|[A-D]\)\s*)[A-ZÁÉÍÓÚÑ¡¿"\'«\d])',
+        r'(?:(?<=[.?!»"\)\];:])(?<!\b[A-Z]\.)\s*|\s{2,})(?=(?:#\s*)?(?:[a-d]\)\s*|[a-d][\.\-]\s+|[A-D]\)\s*)(?:(?:\.{2,}|…)\s*\S|[A-ZÁÉÍÓÚÑ¡¿"\'«\d]))',
         l
     )
     for p in partes_opt:
@@ -5382,7 +5448,7 @@ def _parse_supuestos_test_administrativos_fn(file_bytes, max_options=4):
         r'^(?:#+\s*)?(?:(?:Pregunta|Cuesti[óo]n)\s+([Rr]?\d{1,3})(?!\d)\s*(?:\.\-|\-\.|:|\.|\-|\))\s*|([Rr]?\d{1,3})(?!\d)\s*(?:\.\-|\-\.|\.|\-|\))\s*)(?:\(RESERVA\)\s*)?(["«\'¿¡\(\[]*[A-ZÁÉÍÓÚÑ].*)$',
         re.IGNORECASE
     )
-    pat_opt_test = re.compile(r'^(?:#+\s*)?([a-d]\)\s*(?=[A-ZÁÉÍÓÚÑ¡¿"\'«\d])|[a-d][\.\-]\s+|[A-D]\)\s*)(.+)$')
+    pat_opt_test = re.compile(r'^(?:#+\s*)?([a-d]\)\s*(?=(?:\.{2,}|…)\s*\S|[A-ZÁÉÍÓÚÑ¡¿"\'«\d])|[a-d][\.\-]\s+|[A-D]\)\s*)(.+)$')
     pat_opt_empty = re.compile(r'^(?:#+\s*)?([a-d][\)\.\-]|[A-D]\))\s*$')
     pat_exp_test = re.compile(
         r'^(?:#+\s*)?(?:EXPLICACI[ÓO]N(?:\s+DETALLADA|\s+Y\s+JUSTIFICACI[ÓO]N\s+LEGAL|\s+Y\s+BASE\s+LEGAL|\s+PARA\s+ESTUDIO|\s*\([^)]*\))?\s*[:\.]?\s*|Justificaci[óo]n\s+legal(?:\s+y\s+resoluci[óo]n\s+del\s+caso)?\s*[:\.]?\s*|(?:Respuesta(?:\s+correcta)?|Soluci[óo]n)\s*:\s*)(.*)$',
@@ -7209,7 +7275,7 @@ def obtener_tests_segun_rol():
 
         for cat in orden_categorias:
             if cat in origen_esp:
-                resultado[esp][cat] = dict(origen_esp[cat])
+                resultado[esp][cat] = ordenar_diccionario_tests_categoria(origen_esp[cat], cat) if "ordenar_diccionario_tests_categoria" in globals() else dict(origen_esp[cat])
 
     return resultado
 
@@ -8997,17 +9063,31 @@ def coincide_busqueda(nombre_test, consulta):
     n_norm, q_norm = normalizar_para_busqueda(nombre_test), normalizar_para_busqueda(consulta)
     return bool(re.search(re.escape(q_norm) + r'(?!\d)', n_norm)) if re.search(r'\d+$', q_norm) else (q_norm in n_norm)
 
+def clave_orden_grupo_tema(nombre_grupo):
+    g_norm = ''.join(c for c in unicodedata.normalize('NFD', (nombre_grupo or "").lower()) if unicodedata.category(c) != 'Mn')
+    nums = [int(x) for x in re.findall(r'\d+', g_norm)]
+    if not nums or not g_norm.lstrip().startswith("📁"):
+        return (1, 9999, 0, 9999, g_norm)
+    n1 = nums[0]
+    n2 = nums[1] if len(nums) > 1 else n1
+    if (n2 - n1) >= 3:
+        return (0, n2, 1, n2, g_norm)
+    return (0, n1, 0 if n2 == n1 else 1, n2, g_norm)
+
 def obtener_grupo_tema(nombre_test, categoria):
     if categoria == "EXAMENES": return "🏆 Exámenes y Simulacros Oficiales"
     if categoria in ["DESARROLLO", "PREGUNTA DE DESARROLLO"]: return "📝 2.º Ejercicio (1.ª Parte) — Preguntas de Desarrollo"
     if categoria in ["SUPUESTOS", "SUPUESTOS PRÁCTICOS"]:
         esp_act = (st.session_state.get("saved_esp") or "").upper()
         return "📋 2.º Ejercicio (2.ª Parte) — Supuestos Prácticos" if "GESTI" in esp_act else "📋 Supuestos Prácticos (Tipo Test)"
-    m = re.match(r'^TEMAS?\s*[_\.\-]?\s*(\d+(?:\s*(?:a|y)\s*\d+)?)', nombre_test, re.IGNORECASE)
+    m = re.match(r'^TEMAS?\s*[_\.\-]?\s*(\d+)[a-zA-Z]?(?:\s*(?:a|y)\s*(\d+))?(?![0-9])', (nombre_test or "").strip(), re.IGNORECASE)
     if m:
-        b = m.group(1).upper().strip()
-        nums = re.findall(r'\d+', b)
-        return f"📁 TEMA {int(nums[0]):02d}" if len(nums) == 1 else f"📁 TEMAS {b}"
+        n1 = int(m.group(1))
+        if m.group(2):
+            n2 = int(m.group(2))
+            sep = "A" if re.search(r'\d+\s*a\s*\d+', nombre_test, re.IGNORECASE) else "Y"
+            return f"📁 TEMAS {n1:02d} {sep} {n2:02d}"
+        return f"📁 TEMA {n1:02d}"
     return "📁 Otros Tests"
 
 def cargar_test_desde_url(nombre_test, url_descarga, especialidad_sel="", categoria_sel=""):
@@ -10152,10 +10232,20 @@ if not st.session_state.questions:
             st.warning("No hay ningún elemento que coincida con esa búsqueda.")
         else:
             grupos = {}
-            for n, u in tests_filtrados.items():
+            items_filtrados_ord = (
+                sorted(tests_filtrados.items(), key=lambda kv: clave_orden_natural_test(kv[0], categoria))
+                if "clave_orden_natural_test" in globals()
+                else list(tests_filtrados.items())
+            )
+            for n, u in items_filtrados_ord:
                 grupos.setdefault(obtener_grupo_tema(n, categoria), []).append((n, u))
-            exp_todo = (categoria in ["EXAMENES", "DESARROLLO", "PREGUNTA DE DESARROLLO", "SUPUESTOS", "SUPUESTOS PRÁCTICOS"]) or (len(grupos) <= 3) or hay_busq
-            for ig, (ng, lt) in enumerate(grupos.items()):
+            grupos_items_ord = (
+                sorted(grupos.items(), key=lambda kv_g: clave_orden_grupo_tema(kv_g[0]))
+                if "clave_orden_grupo_tema" in globals()
+                else list(grupos.items())
+            )
+            exp_todo = (categoria in ["EXAMENES", "DESARROLLO", "PREGUNTA DE DESARROLLO", "SUPUESTOS", "SUPUESTOS PRÁCTICOS"]) or (len(grupos_items_ord) <= 3) or hay_busq
+            for ig, (ng, lt) in enumerate(grupos_items_ord):
                 with st.expander(f"{ng}  —  ({len(lt)} {'disponible' if len(lt)==1 else 'disponibles'})", expanded=exp_todo):
                     for it, (tn, tu) in enumerate(lt):
                         es_r = ("repaso" in tn.lower()) and (categoria not in ["EXAMENES", "DESARROLLO", "PREGUNTA DE DESARROLLO", "SUPUESTOS", "SUPUESTOS PRÁCTICOS"])
