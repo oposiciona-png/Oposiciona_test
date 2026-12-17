@@ -2415,6 +2415,8 @@ if not st.session_state.autenticado:
 
 # === SECCIÓN 2: CATÁLOGO DE TESTS Y PERMISOS POR ROL ===
 NUEVOS_HOY = [
+    "TEMA 16 PROCEDIMIENTO ADMINISTRATIVO I",
+    "TEMA 17 ORDENACIÓN DEL PROCEDIMIENTO ADMINISTRATIVO",
     "TEMA 21 POLITICAS DE IGUALDAD",
     "TEMA 22 PROTECCION DE DATOS TEST",
     "TEMA_70_VIA_EJECUTIVA VF",
@@ -2562,6 +2564,8 @@ TESTS_DISPONIBLES = {
             "TEMA 13 REPASO FUENTES DEL DERECHO GENERAL": "https://drive.google.com/uc?export=download&id=1pMqfE5ThZaFgiqvqAWnXFeYfkOwCMUur",
             "TEMA 14 REPASO LA LEY GENERAL": "https://drive.google.com/uc?export=download&id=1k4RXRU6DKUQZ-MCI9A0T3kgiGOL39zgN",
             "TEMA 15 EL ACTO ADMINISTRATIVO": "https://drive.google.com/uc?export=download&id=1EDynBcAjEGRp6wGo8BU4mzmlr1wMKKGR",
+            "TEMA 16 PROCEDIMIENTO ADMINISTRATIVO I": "https://drive.google.com/uc?export=download&id=1czH5rfh99zDrs8XqVsRAbHsSTnwkK3hZ",
+            "TEMA 17 ORDENACIÓN DEL PROCEDIMIENTO ADMINISTRATIVO": "https://drive.google.com/uc?export=download&id=1GSAgqQIcEq91KazLBIrda9t_Sw27WgF9",
             "TEMA 20 - ATENCION AL PÚBLICO": "https://drive.google.com/uc?export=download&id=1v7I4oL03hQF8Q66MoG9ZiRnj_tHxjN2f",
             "TEMA 21 POLITICAS DE IGUALDAD": "https://drive.google.com/uc?export=download&id=1Gv0Xy-ueDh-ZffRXi3SefhSWhtehoHQj",
             "TEMA 22 PROTECCION DE DATOS TEST": "https://drive.google.com/uc?export=download&id=1I4wp_vK9SR6BTQBqNqv81_iUW9y7H_uc",
@@ -2715,7 +2719,6 @@ TESTS_DISPONIBLES = {
         },
     },
 }
-
 for _esp_k, _cats_d in TESTS_DISPONIBLES.items():
     for _cat_k in list(_cats_d.keys()):
         _cats_d[_cat_k] = ordenar_diccionario_tests_categoria(_cats_d[_cat_k], _cat_k)
