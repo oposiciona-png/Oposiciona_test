@@ -97,6 +97,8 @@ for k, v in [
     ('gemini_api_key_session', GEMINI_API_KEY_DEFAULT),
     ('vista_portada_auth', 'login'),
     ('session_token_unico', ''),
+    ('progreso_alumno_cache', None),
+    ('_sesiones_progreso_contabilizadas', {}),
     ('modo_avance', "**Modo reflexivo** (puedes comprobar la pregunta y el paso a la siguiente es manual pulsando siguiente)")
 ]:
     if k not in st.session_state: st.session_state[k] = v
@@ -733,6 +735,11 @@ def registrar_actividad_sheets(
             "nota": nota,
             "dispositivo": detectar_dispositivo_usuario()
         }
+        if "actualizar_progreso_memoria_local" in globals():
+            try:
+                actualizar_progreso_memoria_local(payload)
+            except Exception:
+                pass
         if sincrono:
             _enviar_post_background(url, payload)
         else:
@@ -9663,6 +9670,1078 @@ def action_finalizar_sesion():
     st.session_state.do_scroll = True
 # === FIN SECCIÓN 4C ===
 
+# === SECCIÓN 4D: MOTOR DE PROGRESO DEL ALUMNO, INSIGNIAS, FILTROS E INFORME PDF ===
+def _normalizar_categoria_progreso(cat_str):
+    c = (cat_str or "").strip().upper()
+    c_ascii = ''.join(ch for ch in unicodedata.normalize('NFD', c) if unicodedata.category(ch) != 'Mn')
+    if "DESARROLLO" in c_ascii:
+        return "DESARROLLO"
+    if "SUPUESTO" in c_ascii:
+        return "SUPUESTOS"
+    if "SIMULACRO" in c_ascii:
+        return "SIMULACRO"
+    if "EXAMEN" in c_ascii:
+        return "EXAMENES"
+    if "GENERAL" in c_ascii:
+        return "GENERAL"
+    if "ESPECIFICO" in c_ascii:
+        return "ESPECIFICO"
+    return c_ascii
+
+def clave_flexible_progreso_test(nombre):
+    if not nombre:
+        return ""
+    s = str(nombre).strip().lower()
+    s = ''.join(c for c in unicodedata.normalize('NFD', s) if unicodedata.category(c) != 'Mn')
+    s = re.sub(r'[^\w\s]', ' ', s)
+    s = s.replace('_', ' ')
+    s = re.sub(r'\b(?:actualizado(?:\s+a\s+2026)?|vf|v2|rdl\s*31\s*2026)\b', ' ', s)
+    s = re.sub(r'\b(temas?)\s+0+(\d+[a-z]?)\b', r'\1 \2', s)
+    s = re.sub(r'\s+', ' ', s).strip()
+    return s
+
+def _extraer_num_tema_y_epigrafe(texto_nombre):
+    s = str(texto_nombre or "").strip()
+    s_norm = ''.join(c for c in unicodedata.normalize('NFD', s.lower()) if unicodedata.category(c) != 'Mn')
+    m_t = re.search(r'(?:^|(?<![a-z0-9]))temas?[_\s\-\.]*0*(\d+)(?!\d)', s_norm)
+    num_t = int(m_t.group(1)) if m_t else None
+    m_ep = re.search(r'(?:^|(?<![a-z0-9]))epigrafe[_\s\-\.]*0*(\d+)(?!\d)', s_norm)
+    num_ep = int(m_ep.group(1)) if m_ep else None
+    return num_t, num_ep
+
+def _parsear_duracion_segundos_local(dur_str):
+    if not dur_str:
+        return 0
+    s = str(dur_str).strip().lower()
+    tot = 0
+    mh = re.search(r'(\d+)\s*h', s)
+    mm = re.search(r'(\d+)\s*m', s)
+    ms = re.search(r'(\d+)\s*s', s)
+    if mh:
+        tot += int(mh.group(1)) * 3600
+    if mm:
+        tot += int(mm.group(1)) * 60
+    if ms:
+        tot += int(ms.group(1))
+    return tot
+
+def _extraer_primer_entero_local(val):
+    if val is None or val == "":
+        return None
+    m = re.match(r'^\s*(\d+)', str(val))
+    return int(m.group(1)) if m else None
+
+def _parsear_nota_progreso_local(nota_str, cat_str=""):
+    raw = str(nota_str or "").strip()
+    if not raw:
+        return {"valida": False}
+    cat_up = _normalizar_categoria_progreso(cat_str)
+
+    m50 = re.search(r'([0-9]+[.,]?[0-9]*)\s*/\s*50\b', raw, re.IGNORECASE)
+    if m50:
+        try:
+            n50 = float(m50.group(1).replace(",", "."))
+            return {
+                "valida": True,
+                "escala": 50,
+                "nota": n50,
+                "nota_ref": n50,
+                "nota10": round(n50 / 5.0, 2),
+                "subnotas": {}
+            }
+        except Exception:
+            pass
+
+    m_opos = re.search(r'([0-9]+[.,]?[0-9]*)\s*\(\s*Opos\s*:\s*([0-9]+[.,]?[0-9]*)\s*\)', raw, re.IGNORECASE)
+    if m_opos:
+        try:
+            n_ref = float(m_opos.group(1).replace(",", "."))
+            n_op = float(m_opos.group(2).replace(",", "."))
+            return {
+                "valida": True,
+                "escala": 10,
+                "nota": n_op,
+                "nota_ref": n_ref,
+                "nota10": n_op,
+                "subnotas": {}
+            }
+        except Exception:
+            pass
+
+    m10 = re.match(r'^([0-9]+[.,]?[0-9]*)\s*/\s*10\b', raw, re.IGNORECASE)
+    if m10:
+        try:
+            n10_m = float(m10.group(1).replace(",", "."))
+            subs = {}
+            ms_p = re.search(r'\(\s*P(\d+)\s*\)', raw, re.IGNORECASE)
+            if ms_p:
+                subs[f"P{ms_p.group(1)}"] = n10_m
+            for mp in re.finditer(r'P(\d+)\s*:\s*([0-9]+[.,]?[0-9]*)\s*/\s*10', raw, re.IGNORECASE):
+                subs[f"P{mp.group(1)}"] = float(mp.group(2).replace(",", "."))
+            return {
+                "valida": True,
+                "escala": 10,
+                "nota": n10_m,
+                "nota_ref": n10_m,
+                "nota10": n10_m,
+                "subnotas": subs
+            }
+        except Exception:
+            pass
+
+    m_sim = re.match(r'^([0-9]+[.,]?[0-9]*)$', raw)
+    if m_sim:
+        try:
+            n_s = float(m_sim.group(1).replace(",", "."))
+            esc_s = 50 if (cat_up == "DESARROLLO" and n_s > 10.0) else 10
+            return {
+                "valida": True,
+                "escala": esc_s,
+                "nota": n_s,
+                "nota_ref": n_s,
+                "nota10": round(n_s / 5.0, 2) if esc_s == 50 else n_s,
+                "subnotas": {}
+            }
+        except Exception:
+            pass
+
+    return {"valida": False}
+
+def _es_intento_valido_progreso_local(evento_str, cat_str, aciertos_v, fallos_v, blancos_v, dur_seg, info_nota):
+    if not info_nota or not info_nota.get("valida"):
+        return False
+    est = str(evento_str or "").lower()
+    if any(x in est for x in ("en curso", "abandonado", "reporte")):
+        return False
+
+    ac = _extraer_primer_entero_local(aciertos_v)
+    fa = _extraer_primer_entero_local(fallos_v)
+    bl = _extraer_primer_entero_local(blancos_v)
+    tiene_contadores = (ac is not None or fa is not None or bl is not None)
+
+    if tiene_contadores:
+        ac_n = ac or 0
+        fa_n = fa or 0
+        bl_n = bl or 0
+        contestadas = ac_n + fa_n
+        total_q = contestadas + bl_n
+        if contestadas <= 0:
+            return False
+        if total_q >= 15 and contestadas <= 2 and bl_n >= contestadas * 4:
+            return False
+        if total_q >= 20 and (contestadas / max(1, total_q)) < 0.08 and 0 < dur_seg < 300:
+            return False
+        return True
+    else:
+        return float(info_nota.get("nota", 0.0)) > 0.0001
+
+def _estructura_progreso_vacia(email_usr=""):
+    return {
+        "ok": False,
+        "email": (email_usr or "").lower().strip(),
+        "nombre": "",
+        "rol": "",
+        "tiempo_total_seg": 0,
+        "intentos_totales": 0,
+        "items": [],
+        "ts_carga": time.time()
+    }
+
+def consultar_progreso_alumno_remoto(email_objetivo):
+    em = (email_objetivo or "").lower().strip()
+    url = (GOOGLE_SHEETS_WEBHOOK_URL or "").strip()
+    if not em or not url or not url.startswith("https://script.google.com/"):
+        return _estructura_progreso_vacia(em)
+    try:
+        # Petición GET de solo lectura a doGet para máxima seguridad (nunca inserta filas accidentales)
+        r = requests.get(
+            url,
+            params={"accion": "obtener_progreso_alumno", "email": em, "_t": int(time.time())},
+            timeout=12
+        )
+        if r.status_code == 200:
+            data = r.json()
+            if isinstance(data, dict) and data.get("ok"):
+                data["ts_carga"] = time.time()
+                return data
+    except Exception:
+        pass
+    return _estructura_progreso_vacia(em)
+
+def listar_alumnos_con_progreso_remoto():
+    url = (GOOGLE_SHEETS_WEBHOOK_URL or "").strip()
+    if not url or not url.startswith("https://script.google.com/"):
+        return []
+    try:
+        r = requests.get(
+            url,
+            params={"accion": "listar_alumnos_progreso", "_t": int(time.time())},
+            timeout=15
+        )
+        if r.status_code == 200:
+            data = r.json()
+            if isinstance(data, dict) and data.get("ok"):
+                return data.get("alumnos", [])
+    except Exception:
+        pass
+    return []
+
+def asegurar_progreso_alumno_cargado(forzar=False):
+    rol_act = st.session_state.get("rol") or ""
+    em_act = (st.session_state.get("email") or "").lower().strip()
+    if not em_act or rol_act == "INVITADO":
+        return _estructura_progreso_vacia(em_act)
+
+    cache_act = st.session_state.get("progreso_alumno_cache")
+    if (
+        not forzar
+        and isinstance(cache_act, dict)
+        and cache_act.get("email") == em_act
+    ):
+        return cache_act
+
+    datos = consultar_progreso_alumno_remoto(em_act)
+    datos["email"] = em_act
+    if datos.get("nombre") and not st.session_state.get("nombre_alumno"):
+        nom_limpio = str(datos["nombre"]).strip()
+        if not nom_limpio.startswith("Suscriptor ("):
+            st.session_state["nombre_alumno"] = nom_limpio
+    st.session_state["progreso_alumno_cache"] = datos
+    return datos
+
+def actualizar_progreso_memoria_local(payload):
+    if not isinstance(payload, dict):
+        return
+    em = str(payload.get("email") or "").lower().strip()
+    if not em or em == "desconocido":
+        return
+
+    dur_seg = _parsear_duracion_segundos_local(payload.get("duracion", ""))
+    info_nota = _parsear_nota_progreso_local(payload.get("nota", ""), payload.get("categoria", ""))
+    if not _es_intento_valido_progreso_local(
+        payload.get("evento", ""),
+        payload.get("categoria", ""),
+        payload.get("aciertos", ""),
+        payload.get("fallos", ""),
+        payload.get("blancos", ""),
+        dur_seg,
+        info_nota
+    ):
+        return
+
+    cache = st.session_state.get("progreso_alumno_cache")
+    if not isinstance(cache, dict) or cache.get("email") != em:
+        cache = asegurar_progreso_alumno_cargado(forzar=False)
+        if not isinstance(cache, dict):
+            cache = _estructura_progreso_vacia(em)
+            st.session_state["progreso_alumno_cache"] = cache
+
+    esp_p = str(payload.get("especialidad") or "").strip().upper()
+    cat_p = str(payload.get("categoria") or "").strip().upper()
+    test_p = str(payload.get("test") or "").strip()
+    fecha_p = str(payload.get("fecha") or "").strip()
+    hora_ini_p = str(payload.get("hora_inicio") or "").strip()
+    if not test_p:
+        return
+
+    sesiones_reg = st.session_state.setdefault("_sesiones_progreso_contabilizadas", {})
+    firma_sesion = f"{em}||{fecha_p}||{hora_ini_p}||{cat_p}||{test_p}"
+    prev_aporte = sesiones_reg.get(firma_sesion)
+
+    items = cache.setdefault("items", [])
+    target_item = None
+    for it in items:
+        if (
+            str(it.get("especialidad", "")).strip().upper() == esp_p
+            and str(it.get("categoria", "")).strip().upper() == cat_p
+            and str(it.get("test", "")).strip() == test_p
+        ):
+            target_item = it
+            break
+
+    nota_val = float(info_nota["nota"])
+    nota_ref_val = float(info_nota.get("nota_ref", nota_val))
+
+    if target_item is None:
+        sub_init = {}
+        for pk, pv in (info_nota.get("subnotas") or {}).items():
+            sub_init[pk] = {"intentos": 1, "media": round(pv, 2), "mejor": round(pv, 2), "ultima": round(pv, 2)}
+        target_item = {
+            "especialidad": esp_p,
+            "categoria": cat_p,
+            "test": test_p,
+            "escala": info_nota["escala"],
+            "intentos": 1,
+            "nota_media": round(nota_val, 2),
+            "nota_ref_media": round(nota_ref_val, 2),
+            "mejor_nota": round(nota_val, 2),
+            "primera_nota": round(nota_val, 2),
+            "ultima_nota": round(nota_val, 2),
+            "ultima_fecha": fecha_p,
+            "duracion_seg": dur_seg,
+            "last_row": 999999,
+            "subnotas": sub_init
+        }
+        items.append(target_item)
+        cache["intentos_totales"] = int(cache.get("intentos_totales", 0)) + 1
+        cache["tiempo_total_seg"] = int(cache.get("tiempo_total_seg", 0)) + dur_seg
+    else:
+        n_ant = max(1, int(target_item.get("intentos", 1)))
+        suma_ant = float(target_item.get("nota_media", 0.0)) * n_ant
+        suma_ref_ant = float(target_item.get("nota_ref_media", target_item.get("nota_media", 0.0))) * n_ant
+
+        if prev_aporte is not None:
+            suma_nueva = suma_ant - float(prev_aporte["nota"]) + nota_val
+            suma_ref_nueva = suma_ref_ant - float(prev_aporte["nota_ref"]) + nota_ref_val
+            target_item["nota_media"] = round(suma_nueva / n_ant, 2)
+            target_item["nota_ref_media"] = round(suma_ref_nueva / n_ant, 2)
+            target_item["mejor_nota"] = round(max(float(target_item.get("mejor_nota", 0.0)), nota_val), 2)
+            target_item["ultima_nota"] = round(nota_val, 2)
+            if fecha_p:
+                target_item["ultima_fecha"] = fecha_p
+            delta_dur = max(0, dur_seg - int(prev_aporte.get("dur_seg", 0)))
+            target_item["duracion_seg"] = int(target_item.get("duracion_seg", 0)) + delta_dur
+            cache["tiempo_total_seg"] = int(cache.get("tiempo_total_seg", 0)) + delta_dur
+        else:
+            n_nuevo = n_ant + 1
+            target_item["intentos"] = n_nuevo
+            target_item["nota_media"] = round((suma_ant + nota_val) / n_nuevo, 2)
+            target_item["nota_ref_media"] = round((suma_ref_ant + nota_ref_val) / n_nuevo, 2)
+            target_item["mejor_nota"] = round(max(float(target_item.get("mejor_nota", 0.0)), nota_val), 2)
+            target_item["ultima_nota"] = round(nota_val, 2)
+            if fecha_p:
+                target_item["ultima_fecha"] = fecha_p
+            target_item["duracion_seg"] = int(target_item.get("duracion_seg", 0)) + dur_seg
+            target_item["last_row"] = int(target_item.get("last_row", 0)) + 1
+            cache["intentos_totales"] = int(cache.get("intentos_totales", 0)) + 1
+            cache["tiempo_total_seg"] = int(cache.get("tiempo_total_seg", 0)) + dur_seg
+
+        subs_dest = target_item.setdefault("subnotas", {})
+        prev_subs = (prev_aporte or {}).get("subnotas", {})
+        for pk, pv in (info_nota.get("subnotas") or {}).items():
+            if pk not in subs_dest:
+                subs_dest[pk] = {"intentos": 1, "media": round(pv, 2), "mejor": round(pv, 2), "ultima": round(pv, 2)}
+            else:
+                sb = subs_dest[pk]
+                sb_n = max(1, int(sb.get("intentos", 1)))
+                if pk in prev_subs:
+                    nueva_s = float(sb.get("media", 0.0)) * sb_n - float(prev_subs[pk]) + pv
+                    sb["media"] = round(nueva_s / sb_n, 2)
+                else:
+                    sb["intentos"] = sb_n + 1
+                    sb["media"] = round((float(sb.get("media", 0.0)) * sb_n + pv) / (sb_n + 1), 2)
+                sb["mejor"] = round(max(float(sb.get("mejor", 0.0)), pv), 2)
+                sb["ultima"] = round(pv, 2)
+
+    sesiones_reg[firma_sesion] = {
+        "nota": nota_val,
+        "nota_ref": nota_ref_val,
+        "dur_seg": dur_seg,
+        "subnotas": dict(info_nota.get("subnotas") or {})
+    }
+    cache["ok"] = True
+
+def obtener_progreso_documento_catalogo(progreso_data, especialidad, categoria, nombre_doc):
+    if not isinstance(progreso_data, dict):
+        return {"realizado": False}
+    items = progreso_data.get("items") or []
+    if not items:
+        return {"realizado": False}
+
+    esp_obj = (especialidad or "").strip().upper()
+    cat_obj = _normalizar_categoria_progreso(categoria)
+
+    if cat_obj == "DESARROLLO":
+        num_t_doc, _ = _extraer_num_tema_y_epigrafe(nombre_doc)
+        key_doc_flex = clave_flexible_progreso_test(nombre_doc)
+        coincidentes = []
+        for it in items:
+            if _normalizar_categoria_progreso(it.get("categoria", "")) != "DESARROLLO":
+                continue
+            esp_it = str(it.get("especialidad", "")).strip().upper()
+            if esp_it and esp_obj and esp_it != esp_obj:
+                continue
+            num_t_it, num_ep_it = _extraer_num_tema_y_epigrafe(it.get("test", ""))
+            if (num_t_doc is not None and num_t_it == num_t_doc) or (clave_flexible_progreso_test(it.get("test", "")) == key_doc_flex):
+                coincidentes.append((it, num_ep_it))
+
+        if not coincidentes:
+            return {"realizado": False}
+
+        tot_int = sum(max(1, int(it.get("intentos", 1))) for it, _ in coincidentes)
+        suma_pond = sum(float(it.get("nota_media", 0.0)) * max(1, int(it.get("intentos", 1))) for it, _ in coincidentes)
+        media_50 = round(suma_pond / max(1, tot_int), 2)
+        mejor_50 = round(max(float(it.get("mejor_nota", 0.0)) for it, _ in coincidentes), 2)
+        ordenados_rec = sorted(coincidentes, key=lambda par: int(par[0].get("last_row", 0)))
+        ult_it = ordenados_rec[-1][0]
+        dur_tot = sum(int(it.get("duracion_seg", 0)) for it, _ in coincidentes)
+
+        ep_map_num = {}
+        ep_map_txt = {}
+        for it, n_ep in coincidentes:
+            if n_ep is not None:
+                ep_map_num[n_ep] = it
+            ep_map_txt[clave_flexible_progreso_test(it.get("test", ""))] = it
+
+        return {
+            "realizado": True,
+            "escala": 50,
+            "intentos": tot_int,
+            "epigrafes_practicados": len(coincidentes),
+            "nota_media": media_50,
+            "mejor_nota": mejor_50,
+            "ultima_nota": round(float(ult_it.get("ultima_nota", media_50)), 2),
+            "ultima_fecha": str(ult_it.get("ultima_fecha") or ""),
+            "duracion_seg": dur_tot,
+            "aprobado": media_50 >= 25.0,
+            "epigrafes_num_map": ep_map_num,
+            "epigrafes_txt_map": ep_map_txt,
+            "items_detalle": [it for it, _ in ordenados_rec]
+        }
+
+    key_flex = clave_flexible_progreso_test(nombre_doc)
+    nom_strip = (nombre_doc or "").strip()
+    coincidentes = []
+    for it in items:
+        cat_it = _normalizar_categoria_progreso(it.get("categoria", ""))
+        if cat_it != cat_obj:
+            continue
+        esp_it = str(it.get("especialidad", "")).strip().upper()
+        if esp_it and esp_obj and esp_it != esp_obj:
+            continue
+        t_it = str(it.get("test", "")).strip()
+        if t_it == nom_strip or clave_flexible_progreso_test(t_it) == key_flex:
+            coincidentes.append(it)
+
+    if not coincidentes:
+        return {"realizado": False}
+
+    tot_int = sum(max(1, int(it.get("intentos", 1))) for it in coincidentes)
+    suma_pond = sum(float(it.get("nota_media", 0.0)) * max(1, int(it.get("intentos", 1))) for it in coincidentes)
+    media_10 = round(suma_pond / max(1, tot_int), 2)
+    mejor_10 = round(max(float(it.get("mejor_nota", 0.0)) for it in coincidentes), 2)
+    ordenados_rec = sorted(coincidentes, key=lambda x: int(x.get("last_row", 0)))
+    ult_it = ordenados_rec[-1]
+    dur_tot = sum(int(it.get("duracion_seg", 0)) for it in coincidentes)
+
+    subnotas_comb = {}
+    for it in ordenados_rec:
+        for pk, s_obj in (it.get("subnotas") or {}).items():
+            if isinstance(s_obj, dict):
+                subnotas_comb[pk] = dict(s_obj)
+
+    return {
+        "realizado": True,
+        "escala": 10,
+        "intentos": tot_int,
+        "epigrafes_practicados": 0,
+        "nota_media": media_10,
+        "mejor_nota": mejor_10,
+        "ultima_nota": round(float(ult_it.get("ultima_nota", media_10)), 2),
+        "ultima_fecha": str(ult_it.get("ultima_fecha") or ""),
+        "duracion_seg": dur_tot,
+        "aprobado": media_10 >= 5.0,
+        "subnotas": subnotas_comb
+    }
+
+def _fmt_nota_es(valor, escala=10, con_sufijo=False):
+    s = f"{float(valor):.2f}".replace(".", ",")
+    if con_sufijo:
+        return f"{s}/50" if escala == 50 else f"{s}/10"
+    return f"{s}/50" if escala == 50 else s
+
+def construir_insignia_progreso_html(info_prog):
+    if not isinstance(info_prog, dict) or not info_prog.get("realizado"):
+        return ""
+    escala = int(info_prog.get("escala", 10))
+    n_int = int(info_prog.get("intentos", 1))
+    media_str = _fmt_nota_es(info_prog.get("nota_media", 0.0), escala=escala)
+    mejor_str = _fmt_nota_es(info_prog.get("mejor_nota", 0.0), escala=escala, con_sufijo=True)
+    ult_str = _fmt_nota_es(info_prog.get("ultima_nota", 0.0), escala=escala, con_sufijo=True)
+    fecha_str = info_prog.get("ultima_fecha") or "reciente"
+    aprobado = bool(info_prog.get("aprobado", True))
+
+    if escala == 50 and info_prog.get("epigrafes_practicados", 0) > 0:
+        n_ep = int(info_prog["epigrafes_practicados"])
+        lbl_int = f"{n_ep} epígr. ({n_int} int.)"
+    else:
+        lbl_int = f"{n_int} {'intento' if n_int == 1 else 'intentos'}"
+
+    if aprobado:
+        bg, fg, bd, ico = "#DCFCE7", "#166534", "#86EFAC", "✅"
+    else:
+        bg, fg, bd, ico = "#FEF3C7", "#92400E", "#FCD34D", "⚠️"
+
+    tooltip = f"Mejor nota: {mejor_str} · Última nota: {ult_str} · Último repaso: {fecha_str}"
+    tooltip_esc = tooltip.replace('"', '&quot;')
+    return (
+        f"<span title=\"{tooltip_esc}\" style='display:inline-block; background:{bg}; color:{fg} !important; "
+        f"-webkit-text-fill-color:{fg} !important; border:1px solid {bd}; padding:1px 7px; border-radius:999px; "
+        f"font-size:11px; font-weight:700; margin-left:6px; white-space:nowrap; vertical-align:middle;'>"
+        f"{ico} {lbl_int} · Media: {media_str}</span>"
+    )
+
+def obtener_etiqueta_progreso_subelemento(progreso_data, especialidad, categoria, nombre_doc, idx_cero_based, texto_item=""):
+    info_doc = obtener_progreso_documento_catalogo(progreso_data, especialidad, categoria, nombre_doc)
+    if not info_doc.get("realizado"):
+        return ""
+    cat_n = _normalizar_categoria_progreso(categoria)
+
+    if cat_n == "DESARROLLO":
+        _, num_ep_txt = _extraer_num_tema_y_epigrafe(texto_item)
+        num_buscar = num_ep_txt if num_ep_txt is not None else (idx_cero_based + 1)
+        ep_it = (info_doc.get("epigrafes_num_map") or {}).get(num_buscar)
+        if not ep_it and texto_item:
+            pref_t = _obtener_prefijo_corto_tema(nombre_doc)
+            cand_k = clave_flexible_progreso_test(f"{pref_t}. {texto_item}")
+            ep_it = (info_doc.get("epigrafes_txt_map") or {}).get(cand_k)
+        if not ep_it:
+            return ""
+        med_ep = float(ep_it.get("nota_media", 0.0))
+        int_ep = int(ep_it.get("intentos", 1))
+        ico_ep = "✅" if med_ep >= 25.0 else "⚠️"
+        return f"{ico_ep} [Media: {_fmt_nota_es(med_ep, 50)} · {int_ep} int.] "
+
+    if cat_n == "SUPUESTOS":
+        sub_p = (info_doc.get("subnotas") or {}).get(f"P{idx_cero_based + 1}")
+        if not sub_p:
+            return ""
+        med_p = float(sub_p.get("media", 0.0))
+        int_p = int(sub_p.get("intentos", 1))
+        ico_p = "✅" if med_p >= 5.0 else "⚠️"
+        return f"{ico_p} [Media: {_fmt_nota_es(med_p, 10, True)} · {int_p} int.] "
+
+    return ""
+
+def _parsear_fecha_orden(fecha_str):
+    m = re.match(r'^(\d{1,2})/(\d{1,2})/(\d{4})', str(fecha_str or "").strip())
+    if m:
+        return (int(m.group(3)), int(m.group(2)), int(m.group(1)))
+    return (0, 0, 0)
+
+def calcular_resumen_completo_progreso(progreso_data, especialidad, catalogo_especialidad):
+    orden_cats = [c for c in ["ESPECIFICO", "GENERAL", "EXAMENES", "SUPUESTOS", "DESARROLLO"] if c in (catalogo_especialidad or {})]
+    resumen_cats = []
+    realizados_detalle = []
+    pendientes_por_cat = {}
+
+    tot_disp_global = 0
+    tot_comp_global = 0
+    tot_intentos_cat = 0
+    suma_nota10_pond = 0.0
+    peso_nota10 = 0
+
+    for cat in orden_cats:
+        docs_cat = {k: v for k, v in (catalogo_especialidad.get(cat) or {}).items() if v is not None}
+        docs_ord = sorted(docs_cat.keys(), key=lambda nom: clave_orden_natural_test(nom, cat)) if "clave_orden_natural_test" in globals() else list(docs_cat.keys())
+        n_disp = len(docs_ord)
+        n_comp = 0
+        int_cat = 0
+        escala_cat = 50 if cat == "DESARROLLO" else 10
+        suma_cat_pond = 0.0
+
+        for nom_doc in docs_ord:
+            inf = obtener_progreso_documento_catalogo(progreso_data, especialidad, cat, nom_doc)
+            if inf.get("realizado"):
+                n_comp += 1
+                ni = max(1, int(inf.get("intentos", 1)))
+                med = float(inf.get("nota_media", 0.0))
+                int_cat += ni
+                suma_cat_pond += med * ni
+                nota10_eq = (med / 5.0) if inf.get("escala") == 50 else med
+                suma_nota10_pond += nota10_eq * ni
+                peso_nota10 += ni
+
+                realizados_detalle.append({
+                    "categoria": cat,
+                    "documento": nom_doc,
+                    "escala": int(inf.get("escala", 10)),
+                    "intentos": ni,
+                    "epigrafes_practicados": int(inf.get("epigrafes_practicados", 0)),
+                    "nota_media": med,
+                    "nota10_eq": round(nota10_eq, 2),
+                    "mejor_nota": float(inf.get("mejor_nota", med)),
+                    "ultima_nota": float(inf.get("ultima_nota", med)),
+                    "ultima_fecha": inf.get("ultima_fecha", ""),
+                    "aprobado": bool(inf.get("aprobado", True)),
+                    "items_detalle": inf.get("items_detalle", [])
+                })
+            else:
+                pendientes_por_cat.setdefault(cat, []).append(nom_doc)
+
+        tot_disp_global += n_disp
+        tot_comp_global += n_comp
+        tot_intentos_cat += int_cat
+        media_cat = round(suma_cat_pond / int_cat, 2) if int_cat > 0 else None
+
+        resumen_cats.append({
+            "categoria": cat,
+            "disponibles": n_disp,
+            "completados": n_comp,
+            "cobertura_pct": round((n_comp / n_disp) * 100.0, 1) if n_disp > 0 else 0.0,
+            "intentos": int_cat,
+            "escala": escala_cat,
+            "nota_media": media_cat
+        })
+
+    simulacros_list = []
+    for it in (progreso_data.get("items") or []):
+        if _normalizar_categoria_progreso(it.get("categoria", "")) == "SIMULACRO":
+            esp_it = str(it.get("especialidad", "")).strip().upper()
+            if not esp_it or esp_it == (especialidad or "").strip().upper():
+                ni_s = max(1, int(it.get("intentos", 1)))
+                med_s = float(it.get("nota_media", 0.0))
+                simulacros_list.append({
+                    "categoria": "SIMULACRO",
+                    "documento": str(it.get("test", "Simulacro Global")),
+                    "escala": 10,
+                    "intentos": ni_s,
+                    "epigrafes_practicados": 0,
+                    "nota_media": med_s,
+                    "nota10_eq": med_s,
+                    "mejor_nota": float(it.get("mejor_nota", med_s)),
+                    "ultima_nota": float(it.get("ultima_nota", med_s)),
+                    "ultima_fecha": str(it.get("ultima_fecha", "")),
+                    "aprobado": med_s >= 5.0
+                })
+                tot_intentos_cat += ni_s
+                suma_nota10_pond += med_s * ni_s
+                peso_nota10 += ni_s
+
+    media_global_10 = round(suma_nota10_pond / peso_nota10, 2) if peso_nota10 > 0 else None
+    cobertura_global_pct = round((tot_comp_global / tot_disp_global) * 100.0, 1) if tot_disp_global > 0 else 0.0
+
+    a_reforzar = sorted(
+        [r for r in realizados_detalle if not r["aprobado"] or r["nota10_eq"] < 6.5],
+        key=lambda r: (0 if not r["aprobado"] else 1, r["nota10_eq"], _parsear_fecha_orden(r["ultima_fecha"]))
+    )[:6]
+
+    consolidados = sorted(
+        [r for r in realizados_detalle if r["aprobado"] and r["nota10_eq"] >= 6.5],
+        key=lambda r: (-r["nota10_eq"], -r["intentos"])
+    )[:6]
+
+    tiempo_seg = int(progreso_data.get("tiempo_total_seg", 0))
+    intentos_tot = max(tot_intentos_cat, int(progreso_data.get("intentos_totales", 0)))
+
+    return {
+        "especialidad": especialidad,
+        "disponibles_total": tot_disp_global,
+        "completados_total": tot_comp_global,
+        "cobertura_pct": cobertura_global_pct,
+        "intentos_total": intentos_tot,
+        "media_global_10": media_global_10,
+        "tiempo_total_seg": tiempo_seg,
+        "resumen_categorias": resumen_cats,
+        "realizados_detalle": realizados_detalle,
+        "simulacros_detalle": simulacros_list,
+        "pendientes_por_categoria": pendientes_por_cat,
+        "a_reforzar": a_reforzar,
+        "consolidados": consolidados
+    }
+
+def _sanitizar_pdf_winansi(texto):
+    if texto is None:
+        return ""
+    s = str(texto)
+    reemplazos = {
+        "✨": "* ", "✅": "[OK] ", "⚠️": "[!] ", "⏳": "[Pend.] ", "📊": "", "📈": "",
+        "📘": "", "📋": "", "📝": "", "🏆": "", "🔄": "", "🎯": "",
+        "≥": ">=", "≤": "<=", "→": "->", "➔": "->", "•": "-", "·": "-",
+        "—": "-", "–": "-", "“": '"', "”": '"', "’": "'", "‘": "'", "\u00a0": " "
+    }
+    for k_r, v_r in reemplazos.items():
+        s = s.replace(k_r, v_r)
+    return s.encode("cp1252", errors="ignore").decode("cp1252")
+
+def _truncar_texto_pdf(texto, max_chars):
+    t = _sanitizar_pdf_winansi(texto).strip()
+    if len(t) <= max_chars:
+        return t
+    return t[:max(1, max_chars - 3)].rstrip() + "..."
+
+def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialidad, email_alumno="", nombre_alumno=""):
+    res = calcular_resumen_completo_progreso(progreso_data, especialidad, catalogo_especialidad)
+    doc = fitz.open()
+    W, H = 595, 842
+    M_L, M_R = 34, 561
+    ANCHO = M_R - M_L
+    Y_MAX = 792
+
+    C_NAVY = (0.118, 0.227, 0.541)      # #1E3A8A
+    C_BLUE = (0.122, 0.467, 0.706)      # #1F77B4
+    C_BLUE_BG = (0.937, 0.965, 1.0)     # #EFF6FF
+    C_BLUE_BD = (0.576, 0.773, 0.992)   # #93C5FD
+    C_DARK = (0.059, 0.090, 0.165)      # #0F172A
+    C_MUTED = (0.278, 0.333, 0.412)     # #475569
+    C_ZEBRA = (0.973, 0.980, 0.988)     # #F8FAFC
+    C_BORDER = (0.796, 0.835, 0.882)    # #CBD5E1
+    C_GREEN = (0.086, 0.396, 0.204)     # #166534
+    C_GREEN_BG = (0.941, 0.992, 0.957)  # #F0FDF4
+    C_AMBER = (0.573, 0.251, 0.055)     # #92400E
+    C_AMBER_BG = (1.0, 0.984, 0.922)    # #FFFBEB
+    C_WHITE = (1.0, 1.0, 1.0)
+
+    estado_pag = {"page": None, "y": 34}
+    ahora_es = datetime.now(ZoneInfo("Europe/Madrid")).strftime("%d/%m/%Y %H:%M")
+    nom_mostrar = _sanitizar_pdf_winansi(nombre_alumno or progreso_data.get("nombre") or "").strip()
+    em_mostrar = _sanitizar_pdf_winansi(email_alumno or progreso_data.get("email") or "").strip()
+    esp_titulo = "GESTIÓN DE LA SEGURIDAD SOCIAL (A2)" if "GESTI" in (especialidad or "").upper() else "ADMINISTRATIVO DE LA SEGURIDAD SOCIAL (C1)"
+
+    def _nueva_pagina(es_portada=False):
+        p = doc.new_page(width=W, height=H)
+        estado_pag["page"] = p
+        if es_portada:
+            p.draw_rect(fitz.Rect(0, 0, W, 82), color=None, fill=C_NAVY)
+            logo_path = "oposiciona (320 x 132 px).png"
+            x_tit = M_L
+            if os.path.exists(logo_path):
+                try:
+                    p.draw_rect(fitz.Rect(M_L, 14, M_L + 114, 68), color=None, fill=C_WHITE)
+                    p.insert_image(fitz.Rect(M_L + 4, 17, M_L + 110, 65), filename=logo_path)
+                    x_tit = M_L + 126
+                except Exception:
+                    x_tit = M_L
+            p.insert_text((x_tit, 33), _sanitizar_pdf_winansi("INFORME PERSONALIZADO DE PROGRESO"), fontsize=14.5, fontname="hebo", color=C_WHITE)
+            p.insert_text((x_tit, 51), _sanitizar_pdf_winansi(f"Especialidad: {esp_titulo}"), fontsize=9.8, fontname="helv", color=(0.86, 0.92, 1.0))
+            p.insert_text((x_tit, 66), _sanitizar_pdf_winansi(f"Plataforma de Preparación Oposiciona (oposiciona.es)  |  Emisión: {ahora_es}"), fontsize=8.5, fontname="helv", color=(0.78, 0.87, 1.0))
+            estado_pag["y"] = 96
+        else:
+            p.draw_rect(fitz.Rect(0, 0, W, 32), color=None, fill=C_NAVY)
+            p.insert_text((M_L, 20), _sanitizar_pdf_winansi(f"OPOSICIONA - Informe de Progreso del Alumno  |  {esp_titulo}"), fontsize=8.8, fontname="hebo", color=C_WHITE)
+            p.insert_text((M_R - 115, 20), _sanitizar_pdf_winansi(f"Emisión: {ahora_es}"), fontsize=8.2, fontname="helv", color=(0.85, 0.91, 1.0))
+            estado_pag["y"] = 48
+        return p
+
+    def _asegurar_espacio(alto_necesario):
+        if estado_pag["page"] is None or (estado_pag["y"] + alto_necesario) > Y_MAX:
+            _nueva_pagina(es_portada=False)
+        return estado_pag["page"]
+
+    def _titulo_seccion(num_str, titulo_str):
+        p = _asegurar_espacio(34)
+        y = estado_pag["y"] + 4
+        p.draw_rect(fitz.Rect(M_L, y, M_R, y + 21), color=C_BLUE_BD, fill=C_BLUE_BG, width=0.8)
+        p.draw_rect(fitz.Rect(M_L, y, M_L + 4.5, y + 21), color=None, fill=C_NAVY)
+        p.insert_text((M_L + 11, y + 14.5), _sanitizar_pdf_winansi(f"{num_str}. {titulo_str}"), fontsize=10.5, fontname="hebo", color=C_NAVY)
+        estado_pag["y"] = y + 28
+
+    p = _nueva_pagina(es_portada=True)
+    y = estado_pag["y"]
+
+    p.draw_rect(fitz.Rect(M_L, y, M_R, y + 40), color=C_BORDER, fill=C_ZEBRA, width=0.8)
+    alumno_linea = f"{nom_mostrar} ({em_mostrar})" if (nom_mostrar and em_mostrar and nom_mostrar.lower() != em_mostrar.lower()) else (nom_mostrar or em_mostrar or "Alumno Oposiciona")
+    p.insert_text((M_L + 10, y + 16), _sanitizar_pdf_winansi("Alumno/a:"), fontsize=9.2, fontname="hebo", color=C_MUTED)
+    p.insert_text((M_L + 62, y + 16), _truncar_texto_pdf(alumno_linea, 78), fontsize=9.5, fontname="hebo", color=C_DARK)
+
+    pct_cob = res["cobertura_pct"]
+    p.insert_text((M_L + 10, y + 31), _sanitizar_pdf_winansi(f"Avance sobre el catálogo activo: {res['completados_total']} de {res['disponibles_total']} documentos entrenados ({pct_cob:.1f}%)".replace(".", ",")), fontsize=8.6, fontname="helv", color=C_MUTED)
+    bar_x1, bar_x2 = M_R - 165, M_R - 12
+    p.draw_rect(fitz.Rect(bar_x1, y + 22, bar_x2, y + 32), color=C_BORDER, fill=C_WHITE, width=0.7)
+    fill_w = max(0.0, min(1.0, pct_cob / 100.0)) * (bar_x2 - bar_x1)
+    if fill_w > 0.5:
+        p.draw_rect(fitz.Rect(bar_x1, y + 22, bar_x1 + fill_w, y + 32), color=None, fill=C_BLUE)
+    estado_pag["y"] = y + 48
+
+    y = estado_pag["y"]
+    gap_k = 8
+    w_kpi = (ANCHO - 3 * gap_k) / 4.0
+    med_glob_txt = f"{_fmt_nota_es(res['media_global_10'], 10)} / 10" if res["media_global_10"] is not None else "Sin datos"
+    tiempo_txt = formatear_duracion(res["tiempo_total_seg"]) if res["tiempo_total_seg"] > 0 else "0m 00s"
+    kpis = [
+        ("COBERTURA TEMARIO", f"{res['completados_total']} / {res['disponibles_total']}", f"{str(pct_cob).replace('.', ',')}% del catálogo"),
+        ("PRUEBAS REALIZADAS", str(res["intentos_total"]), "Intentos finalizados"),
+        ("NOTA MEDIA GLOBAL", med_glob_txt, "Escala homogénea 0-10"),
+        ("TIEMPO ENTRENADO", tiempo_txt, "Tiempo efectivo total"),
+    ]
+    for idx_k, (k_tit, k_val, k_sub) in enumerate(kpis):
+        kx = M_L + idx_k * (w_kpi + gap_k)
+        p.draw_rect(fitz.Rect(kx, y, kx + w_kpi, y + 52), color=C_BLUE_BD, fill=C_WHITE, width=0.9)
+        p.draw_rect(fitz.Rect(kx, y, kx + w_kpi, y + 4), color=None, fill=C_NAVY if idx_k != 2 else C_BLUE)
+        p.insert_textbox(fitz.Rect(kx + 4, y + 7, kx + w_kpi - 4, y + 19), _sanitizar_pdf_winansi(k_tit), fontsize=7.3, fontname="hebo", color=C_MUTED, align=1)
+        p.insert_textbox(fitz.Rect(kx + 4, y + 19, kx + w_kpi - 4, y + 38), _sanitizar_pdf_winansi(k_val), fontsize=12.0, fontname="hebo", color=C_NAVY, align=1)
+        p.insert_textbox(fitz.Rect(kx + 4, y + 38, kx + w_kpi - 4, y + 50), _sanitizar_pdf_winansi(k_sub), fontsize=7.2, fontname="helv", color=C_MUTED, align=1)
+    estado_pag["y"] = y + 60
+
+    _titulo_seccion("1", "RESUMEN GLOBAL POR CATEGORÍAS")
+    p = _asegurar_espacio(24)
+    y = estado_pag["y"]
+    cols_cat = [
+        ("Categoría", M_L, M_L + 150, 0),
+        ("Completados / Disp.", M_L + 150, M_L + 268, 1),
+        ("Cobertura", M_L + 268, M_L + 345, 1),
+        ("Intentos", M_L + 345, M_L + 415, 1),
+        ("Nota Media", M_L + 415, M_R, 1),
+    ]
+    p.draw_rect(fitz.Rect(M_L, y, M_R, y + 19), color=C_NAVY, fill=C_NAVY)
+    for c_lbl, cx1, cx2, c_al in cols_cat:
+        p.insert_textbox(fitz.Rect(cx1 + 5, y + 4, cx2 - 5, y + 17), _sanitizar_pdf_winansi(c_lbl), fontsize=8.3, fontname="hebo", color=C_WHITE, align=c_al)
+    estado_pag["y"] = y + 19
+
+    nombres_bonitos_cat = {
+        "ESPECIFICO": "Temario Específico (Test)",
+        "GENERAL": "Temario General (Test)",
+        "EXAMENES": "Exámenes y Simulacros Oficiales",
+        "SUPUESTOS": "Supuestos Prácticos",
+        "DESARROLLO": "Preguntas de Desarrollo (0-50 ptos)",
+    }
+    filas_cat_pdf = list(res["resumen_categorias"])
+    if res["simulacros_detalle"]:
+        int_sim = sum(s["intentos"] for s in res["simulacros_detalle"])
+        med_sim = sum(s["nota_media"] * s["intentos"] for s in res["simulacros_detalle"]) / max(1, int_sim)
+        filas_cat_pdf.append({
+            "categoria": "SIMULACRO",
+            "disponibles": len(res["simulacros_detalle"]),
+            "completados": len(res["simulacros_detalle"]),
+            "cobertura_pct": 100.0,
+            "intentos": int_sim,
+            "escala": 10,
+            "nota_media": round(med_sim, 2)
+        })
+        nombres_bonitos_cat["SIMULACRO"] = "Simulacros Globales Aleatorios"
+
+    for idx_rc, rc in enumerate(filas_cat_pdf):
+        p = _asegurar_espacio(19)
+        y = estado_pag["y"]
+        bg_r = C_WHITE if idx_rc % 2 == 0 else C_ZEBRA
+        p.draw_rect(fitz.Rect(M_L, y, M_R, y + 18), color=C_BORDER, fill=bg_r, width=0.5)
+        med_c_txt = _fmt_nota_es(rc["nota_media"], rc["escala"], con_sufijo=True) if rc["nota_media"] is not None else "-"
+        cob_c_txt = ("-" if rc["categoria"] == "SIMULACRO" else f"{rc['cobertura_pct']:.1f}%".replace(".", ","))
+        comp_c_txt = (f"{rc['completados']} modalidad(es)" if rc["categoria"] == "SIMULACRO" else f"{rc['completados']} / {rc['disponibles']}")
+        vals_rc = [
+            nombres_bonitos_cat.get(rc["categoria"], rc["categoria"]),
+            comp_c_txt,
+            cob_c_txt,
+            str(rc["intentos"]),
+            med_c_txt
+        ]
+        for idx_col, (_, cx1, cx2, c_al) in enumerate(cols_cat):
+            fn_c = "hebo" if idx_col in (0, 4) else "helv"
+            col_txt = C_DARK
+            if idx_col == 4 and rc["nota_media"] is not None:
+                umbral_c = 25.0 if rc["escala"] == 50 else 5.0
+                col_txt = C_GREEN if rc["nota_media"] >= umbral_c else C_AMBER
+            p.insert_textbox(fitz.Rect(cx1 + 5, y + 3.5, cx2 - 5, y + 16.5), _sanitizar_pdf_winansi(vals_rc[idx_col]), fontsize=8.3, fontname=fn_c, color=col_txt, align=c_al)
+        estado_pag["y"] = y + 18
+    estado_pag["y"] += 8
+
+    _titulo_seccion("2", "SEMÁFORO DE PRIORIDADES DE ESTUDIO")
+    a_ref = res["a_reforzar"]
+    cons = res["consolidados"]
+    n_filas_sem = max(1, max(len(a_ref), len(cons)))
+    alto_sem = 24 + n_filas_sem * 14 + 8
+    p = _asegurar_espacio(alto_sem)
+    y = estado_pag["y"]
+    mitad_w = (ANCHO - 10) / 2.0
+
+    p.draw_rect(fitz.Rect(M_L, y, M_L + mitad_w, y + alto_sem), color=(0.96, 0.62, 0.04), fill=C_AMBER_BG, width=0.9)
+    p.insert_text((M_L + 8, y + 14), _sanitizar_pdf_winansi("[!] PRIORITARIOS A REFORZAR / REPASAR"), fontsize=8.5, fontname="hebo", color=C_AMBER)
+    if not a_ref:
+        msg_ref = "Sin temas con media baja actualmente." if res["realizados_detalle"] else "Completa tus primeros tests para ver recomendaciones."
+        p.insert_text((M_L + 8, y + 31), _sanitizar_pdf_winansi(msg_ref), fontsize=8.0, fontname="heit", color=C_MUTED)
+    else:
+        for i_r, it_r in enumerate(a_ref):
+            yr = y + 28 + i_r * 14
+            med_r = _fmt_nota_es(it_r["nota_media"], it_r["escala"], con_sufijo=True)
+            lin_r = f"- [{it_r['categoria'][:4]}] {_truncar_texto_pdf(it_r['documento'], 31)} ({med_r})"
+            p.insert_text((M_L + 8, yr), _sanitizar_pdf_winansi(lin_r), fontsize=7.7, fontname="helv", color=C_DARK)
+
+    x_der = M_L + mitad_w + 10
+    p.draw_rect(fitz.Rect(x_der, y, M_R, y + alto_sem), color=(0.13, 0.77, 0.37), fill=C_GREEN_BG, width=0.9)
+    p.insert_text((x_der + 8, y + 14), _sanitizar_pdf_winansi("[OK] TEMAS MÁS CONSOLIDADOS"), fontsize=8.5, fontname="hebo", color=C_GREEN)
+    if not cons:
+        msg_con = "Supera el 6,50 de media para consolidar temas." if res["realizados_detalle"] else "Aún no hay temas consolidados registrados."
+        p.insert_text((x_der + 8, y + 31), _sanitizar_pdf_winansi(msg_con), fontsize=8.0, fontname="heit", color=C_MUTED)
+    else:
+        for i_c, it_c in enumerate(cons):
+            yc = y + 28 + i_c * 14
+            med_c = _fmt_nota_es(it_c["nota_media"], it_c["escala"], con_sufijo=True)
+            lin_c = f"- [{it_c['categoria'][:4]}] {_truncar_texto_pdf(it_c['documento'], 31)} ({med_c})"
+            p.insert_text((x_der + 8, yc), _sanitizar_pdf_winansi(lin_c), fontsize=7.7, fontname="helv", color=C_DARK)
+
+    estado_pag["y"] = y + alto_sem + 8
+
+    _titulo_seccion("3", "DETALLE HISTÓRICO POR TEMA, SUPUESTO Y EPÍGRAFE")
+    todos_realizados = list(res["realizados_detalle"]) + list(res["simulacros_detalle"])
+    if not todos_realizados:
+        p = _asegurar_espacio(26)
+        p.insert_text((M_L + 6, estado_pag["y"] + 13), _sanitizar_pdf_winansi("Todavía no figuran pruebas finalizadas con calificación en esta especialidad."), fontsize=8.8, fontname="heit", color=C_MUTED)
+        estado_pag["y"] += 24
+    else:
+        cols_det = [
+            ("Bloque", M_L, M_L + 62, 0),
+            ("Documento / Tema", M_L + 62, M_L + 305, 0),
+            ("Int.", M_L + 305, M_L + 338, 1),
+            ("Media", M_L + 338, M_L + 392, 1),
+            ("Mejor", M_L + 392, M_L + 444, 1),
+            ("Última", M_L + 444, M_L + 496, 1),
+            ("Fecha", M_L + 496, M_R, 1),
+        ]
+
+        def _pintar_cabecera_tabla_det(pagina_t):
+            yt = estado_pag["y"]
+            pagina_t.draw_rect(fitz.Rect(M_L, yt, M_R, yt + 18), color=C_NAVY, fill=C_NAVY)
+            for c_lbl, cx1, cx2, c_al in cols_det:
+                pagina_t.insert_textbox(fitz.Rect(cx1 + 3, yt + 3.5, cx2 - 3, yt + 16.5), _sanitizar_pdf_winansi(c_lbl), fontsize=7.8, fontname="hebo", color=C_WHITE, align=c_al)
+            estado_pag["y"] = yt + 18
+
+        p = _asegurar_espacio(38)
+        _pintar_cabecera_tabla_det(p)
+
+        for idx_d, rd in enumerate(todos_realizados):
+            if (estado_pag["y"] + 18) > Y_MAX:
+                p = _nueva_pagina(es_portada=False)
+                _pintar_cabecera_tabla_det(p)
+            p = estado_pag["page"]
+            y = estado_pag["y"]
+            bg_d = C_WHITE if idx_d % 2 == 0 else C_ZEBRA
+            p.draw_rect(fitz.Rect(M_L, y, M_R, y + 17), color=C_BORDER, fill=bg_d, width=0.45)
+
+            esc_d = rd["escala"]
+            nom_d = rd["documento"]
+            if esc_d == 50 and rd.get("epigrafes_practicados", 0) > 0:
+                nom_d = f"{nom_d} ({rd['epigrafes_practicados']} epígr.)"
+
+            vals_d = [
+                rd["categoria"][:10],
+                _truncar_texto_pdf(nom_d, 47),
+                str(rd["intentos"]),
+                _fmt_nota_es(rd["nota_media"], esc_d, con_sufijo=(esc_d == 50)),
+                _fmt_nota_es(rd["mejor_nota"], esc_d, con_sufijo=(esc_d == 50)),
+                _fmt_nota_es(rd["ultima_nota"], esc_d, con_sufijo=(esc_d == 50)),
+                _truncar_texto_pdf(rd["ultima_fecha"] or "-", 10)
+            ]
+            for idx_c, (_, cx1, cx2, c_al) in enumerate(cols_det):
+                fn_d = "hebo" if idx_c == 3 else "helv"
+                col_d = (C_GREEN if rd["aprobado"] else C_AMBER) if idx_c == 3 else C_DARK
+                p.insert_textbox(fitz.Rect(cx1 + 3, y + 3, cx2 - 3, y + 15.5), _sanitizar_pdf_winansi(vals_d[idx_c]), fontsize=7.5, fontname=fn_d, color=col_d, align=c_al)
+            estado_pag["y"] = y + 17
+
+            for ep_sub in (rd.get("items_detalle") or []):
+                if (estado_pag["y"] + 15) > Y_MAX:
+                    p = _nueva_pagina(es_portada=False)
+                    _pintar_cabecera_tabla_det(p)
+                p = estado_pag["page"]
+                ys = estado_pag["y"]
+                p.draw_rect(fitz.Rect(M_L, ys, M_R, ys + 14.5), color=C_BORDER, fill=(0.95, 0.97, 1.0), width=0.35)
+                ep_nom = _truncar_texto_pdf("   > " + str(ep_sub.get("test", "")), 49)
+                med_ep_v = float(ep_sub.get("nota_media", 0.0))
+                vals_ep = [
+                    "  Epígrafe",
+                    ep_nom,
+                    str(ep_sub.get("intentos", 1)),
+                    _fmt_nota_es(med_ep_v, 50, True),
+                    _fmt_nota_es(ep_sub.get("mejor_nota", med_ep_v), 50, True),
+                    _fmt_nota_es(ep_sub.get("ultima_nota", med_ep_v), 50, True),
+                    _truncar_texto_pdf(ep_sub.get("ultima_fecha", "-"), 10)
+                ]
+                for idx_c, (_, cx1, cx2, c_al) in enumerate(cols_det):
+                    col_ep = (C_GREEN if med_ep_v >= 25.0 else C_AMBER) if idx_c == 3 else C_MUTED
+                    p.insert_textbox(fitz.Rect(cx1 + 3, ys + 2, cx2 - 3, ys + 13.5), _sanitizar_pdf_winansi(vals_ep[idx_c]), fontsize=7.0, fontname="helv", color=col_ep, align=c_al)
+                estado_pag["y"] = ys + 14.5
+
+    estado_pag["y"] += 8
+
+    _titulo_seccion("4", "HOJA DE RUTA — CONTENIDOS PENDIENTES DE ESTRENAR")
+    pend_map = res["pendientes_por_categoria"]
+    total_pend = sum(len(v) for v in pend_map.values())
+    if total_pend == 0:
+        p = _asegurar_espacio(24)
+        p.insert_text((M_L + 6, estado_pag["y"] + 14), _sanitizar_pdf_winansi("[OK] ¡Enhorabuena! Has completado al menos una vez todos los documentos disponibles en tu modalidad."), fontsize=9.0, fontname="hebo", color=C_GREEN)
+        estado_pag["y"] += 22
+    else:
+        for cat_p, lista_pend in pend_map.items():
+            if not lista_pend:
+                continue
+            p = _asegurar_espacio(28)
+            yp = estado_pag["y"]
+            nom_cat_p = nombres_bonitos_cat.get(cat_p, cat_p)
+            p.insert_text((M_L + 4, yp + 12), _sanitizar_pdf_winansi(f"{nom_cat_p} ({len(lista_pend)} pendientes):"), fontsize=8.6, fontname="hebo", color=C_NAVY)
+            estado_pag["y"] = yp + 17
+
+            pares = [lista_pend[i:i + 2] for i in range(0, len(lista_pend), 2)]
+            col_w_p = (ANCHO - 12) / 2.0
+            for par in pares:
+                p = _asegurar_espacio(14)
+                yl = estado_pag["y"]
+                txt_izq = f"[  ] {_truncar_texto_pdf(par[0], 48)}"
+                p.insert_text((M_L + 6, yl + 10), _sanitizar_pdf_winansi(txt_izq), fontsize=7.5, fontname="helv", color=C_DARK)
+                if len(par) > 1:
+                    txt_der = f"[  ] {_truncar_texto_pdf(par[1], 48)}"
+                    p.insert_text((M_L + 12 + col_w_p, yl + 10), _sanitizar_pdf_winansi(txt_der), fontsize=7.5, fontname="helv", color=C_DARK)
+                estado_pag["y"] = yl + 13
+            estado_pag["y"] += 5
+
+    tot_pags = len(doc)
+    for idx_pg in range(tot_pags):
+        pg = doc[idx_pg]
+        pg.draw_line((M_L, 810), (M_R, 810), color=C_BORDER, width=0.6)
+        pg.insert_text((M_L, 823), _sanitizar_pdf_winansi("Oposiciona - Preparación de Oposiciones de Seguridad Social (https://oposiciona.es)"), fontsize=7.6, fontname="helv", color=C_MUTED)
+        pg.insert_textbox(fitz.Rect(M_R - 110, 813, M_R, 828), _sanitizar_pdf_winansi(f"Página {idx_pg + 1} de {tot_pags}"), fontsize=7.6, fontname="hebo", color=C_MUTED, align=2)
+
+    pdf_bytes = doc.tobytes()
+    doc.close()
+    return pdf_bytes
+
+def render_panel_mi_progreso_e_informe_pdf(especialidad, catalogo_tests):
+    rol_act = st.session_state.get("rol") or ""
+    if rol_act == "INVITADO":
+        return
+
+    prog_cache = asegurar_progreso_alumno_cargado(forzar=False)
+    cat_esp = (catalogo_tests or {}).get(especialidad, {})
+    res_p = calcular_resumen_completo_progreso(prog_cache, especialidad, cat_esp)
+
+    med_str = f"{_fmt_nota_es(res_p['media_global_10'], 10)} / 10" if res_p["media_global_10"] is not None else "—"
+    cob_str = f"{res_p['completados_total']}/{res_p['disponibles_total']} ({str(res_p['cobertura_pct']).replace('.', ',')}%)"
+    t_str = formatear_duracion(res_p["tiempo_total_seg"]) if res_p["tiempo_total_seg"] > 0 else "0m"
+
+    titulo_exp = f"📈 Mi Progreso e Informe Personalizado (PDF)  —  ✅ {cob_str} completados · Media: {med_str}"
+    with st.expander(titulo_exp, expanded=False):
+        st.markdown(
+            f"<div style='display:grid; grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); gap:8px; margin-bottom:10px;'>"
+            f"<div style='background:#EFF6FF; border:1px solid #93C5FD; border-radius:8px; padding:8px 10px; text-align:center;'>"
+            f"<div style='font-size:11px; font-weight:700; color:#1E3A8A !important;'>COBERTURA ({especialidad})</div>"
+            f"<div style='font-size:17px; font-weight:800; color:#0F172A !important;'>{cob_str}</div></div>"
+            f"<div style='background:#F0FDF4; border:1px solid #86EFAC; border-radius:8px; padding:8px 10px; text-align:center;'>"
+            f"<div style='font-size:11px; font-weight:700; color:#166534 !important;'>INTENTOS FINALIZADOS</div>"
+            f"<div style='font-size:17px; font-weight:800; color:#0F172A !important;'>{res_p['intentos_total']}</div></div>"
+            f"<div style='background:#FEFCE8; border:1px solid #FDE047; border-radius:8px; padding:8px 10px; text-align:center;'>"
+            f"<div style='font-size:11px; font-weight:700; color:#854D0E !important;'>NOTA MEDIA GLOBAL</div>"
+            f"<div style='font-size:17px; font-weight:800; color:#0F172A !important;'>{med_str}</div></div>"
+            f"<div style='background:#F8FAFC; border:1px solid #CBD5E1; border-radius:8px; padding:8px 10px; text-align:center;'>"
+            f"<div style='font-size:11px; font-weight:700; color:#334155 !important;'>TIEMPO ACUMULADO</div>"
+            f"<div style='font-size:17px; font-weight:800; color:#0F172A !important;'>{t_str}</div></div>"
+            f"</div>",
+            unsafe_allow_html=True
+        )
+
+        c_pdf_btn, c_sync_btn = st.columns([2.7, 1.1])
+        with c_pdf_btn:
+            em_al = (st.session_state.get("email") or "").lower().strip()
+            nom_al = st.session_state.get("nombre_alumno") or prog_cache.get("nombre") or ""
+            pdf_prog_bytes = generar_pdf_progreso_alumno(
+                prog_cache,
+                especialidad,
+                cat_esp,
+                email_alumno=em_al,
+                nombre_alumno=nom_al
+            )
+            fecha_arch = datetime.now(ZoneInfo("Europe/Madrid")).strftime("%Y%m%d")
+            st.download_button(
+                label="📊 DESCARGAR MI INFORME PERSONALIZADO DE PROGRESO (PDF)",
+                data=pdf_prog_bytes,
+                file_name=f"Informe_Progreso_Oposiciona_{especialidad}_{fecha_arch}.pdf",
+                mime="application/pdf",
+                use_container_width=True,
+                key=f"btn_dl_mi_progreso_pdf_{especialidad}"
+            )
+        with c_sync_btn:
+            if st.button("🔄 Actualizar datos", key=f"btn_sync_prog_{especialidad}", use_container_width=True):
+                asegurar_progreso_alumno_cargado(forzar=True)
+                st.rerun()
+# === FIN SECCIÓN 4D ===
+
 # === SECCIÓN 5A: PANTALLA DE INICIO, MENÚ DE SELECCIÓN Y AUDITORÍA ADMIN ===
 sincronizar_progreso_navegador()
 activar_proteccion_antirecortes_alumno()
@@ -10125,6 +11204,8 @@ if not st.session_state.questions:
                 else:
                     st.error(f"⚠️ {msg_chg}")
 
+    render_panel_mi_progreso_e_informe_pdf(especialidad, TESTS_DISPONIBLES)
+
     st.markdown("<div style='font-size:17px; font-weight:700; color:#1E293B !important; margin-bottom:5px; margin-top:6px;'>3. Modo de avance</div>", unsafe_allow_html=True)
     op_av = [
         "**Modo reflexivo** (puedes comprobar la pregunta y el paso a la siguiente es manual pulsando siguiente)",
@@ -10185,10 +11266,28 @@ if not st.session_state.questions:
             st.info("ℹ️ DOCUMENTO DE DEMOSTRACIÓN DISPONIBLE PARA USUARIO INVITADO (Solicita el catálogo completo en info@oposiciona.es)")
 
     if tests_reales:
+        progreso_activo = asegurar_progreso_alumno_cargado(forzar=False) if rol != "INVITADO" else _estructura_progreso_vacia()
+        mapa_prog_cat = {
+            nom_t: obtener_progreso_documento_catalogo(progreso_activo, especialidad, categoria, nom_t)
+            for nom_t in tests_reales
+        }
         mostrar_filtro = (categoria not in ["EXAMENES", "DESARROLLO", "PREGUNTA DE DESARROLLO", "SUPUESTOS", "SUPUESTOS PRÁCTICOS"]) and any("repaso" in n.lower() for n in tests_reales)
         mostrar_busc = len(tests_reales) > 1
-        k_busq, k_filt = f"busqueda_{especialidad}_{categoria}", f"filtro_tipo_{especialidad}_{categoria}"
+        k_busq = f"busqueda_{especialidad}_{categoria}"
+        k_filt = f"filtro_tipo_{especialidad}_{categoria}"
+        k_fprog = f"filtro_prog_{especialidad}_{categoria}"
         if k_busq not in st.session_state: st.session_state[k_busq] = ""
+
+        if rol != "INVITADO" and len(tests_reales) > 1:
+            filtro_progreso = st.radio(
+                "Filtrar por estado de progreso:",
+                ["📋 Todos", "⏳ Pendientes", "✅ Realizados", "⚠️ A reforzar"],
+                horizontal=True,
+                label_visibility="collapsed",
+                key=k_fprog
+            )
+        else:
+            filtro_progreso = "📋 Todos"
 
         if mostrar_filtro and mostrar_busc:
             cf1, cf2 = st.columns([1.35, 1.05])
@@ -10215,6 +11314,14 @@ if not st.session_state.questions:
         hay_busq = bool(busqueda and busqueda.strip())
         tests_filtrados = {}
         for nombre, url in tests_reales.items():
+            inf_p = mapa_prog_cat.get(nombre) or {"realizado": False}
+            if filtro_progreso == "⏳ Pendientes" and inf_p.get("realizado"):
+                continue
+            if filtro_progreso == "✅ Realizados" and not inf_p.get("realizado"):
+                continue
+            if filtro_progreso == "⚠️ A reforzar" and (not inf_p.get("realizado") or inf_p.get("aprobado", True)):
+                continue
+
             if hay_busq:
                 if coincide_busqueda(nombre, busqueda): tests_filtrados[nombre] = url
             else:
@@ -10223,10 +11330,16 @@ if not st.session_state.questions:
                 tests_filtrados[nombre] = url
 
         if mostrar_busc:
-            st.caption(f"🔎 Búsqueda en **Todos los elementos de {categoria}**: encontrados **{len(tests_filtrados)}** de **{len(tests_reales)}**" if hay_busq else f"Mostrando **{len(tests_filtrados)}** de **{len(tests_reales)}** disponibles en {categoria}")
+            n_comp_cat = sum(1 for v_p in mapa_prog_cat.values() if v_p.get("realizado"))
+            extra_prog_cap = f" · ✅ **{n_comp_cat}** completados" if rol != "INVITADO" else ""
+            st.caption(
+                f"🔎 Búsqueda en **{categoria}**: encontrados **{len(tests_filtrados)}** de **{len(tests_reales)}**{extra_prog_cap}"
+                if hay_busq else
+                f"Mostrando **{len(tests_filtrados)}** de **{len(tests_reales)}** disponibles en {categoria}{extra_prog_cap}"
+            )
 
         if not tests_filtrados:
-            st.warning("No hay ningún elemento que coincida con esa búsqueda.")
+            st.info("No hay ningún documento que coincida con los filtros seleccionados en esta categoría.")
         else:
             grupos = {}
             items_filtrados_ord = (
@@ -10241,19 +11354,22 @@ if not st.session_state.questions:
                 if "clave_orden_grupo_tema" in globals()
                 else list(grupos.items())
             )
-            exp_todo = (categoria in ["EXAMENES", "DESARROLLO", "PREGUNTA DE DESARROLLO", "SUPUESTOS", "SUPUESTOS PRÁCTICOS"]) or (len(grupos_items_ord) <= 3) or hay_busq
+            exp_todo = (categoria in ["EXAMENES", "DESARROLLO", "PREGUNTA DE DESARROLLO", "SUPUESTOS", "SUPUESTOS PRÁCTICOS"]) or (len(grupos_items_ord) <= 3) or hay_busq or (filtro_progreso != "📋 Todos")
             for ig, (ng, lt) in enumerate(grupos_items_ord):
-                with st.expander(f"{ng}  —  ({len(lt)} {'disponible' if len(lt)==1 else 'disponibles'})", expanded=exp_todo):
+                comp_grp = sum(1 for tn_g, _ in lt if (mapa_prog_cat.get(tn_g) or {}).get("realizado"))
+                sufijo_prog_grp = f" · {comp_grp} {'completado' if comp_grp == 1 else 'completados'}" if (rol != "INVITADO" and comp_grp > 0) else ""
+                with st.expander(f"{ng}  —  ({len(lt)} {'disponible' if len(lt)==1 else 'disponibles'}{sufijo_prog_grp})", expanded=exp_todo):
                     for it, (tn, tu) in enumerate(lt):
                         es_r = ("repaso" in tn.lower()) and (categoria not in ["EXAMENES", "DESARROLLO", "PREGUNTA DE DESARROLLO", "SUPUESTOS", "SUPUESTOS PRÁCTICOS"])
                         ic = "📝" if categoria in ["DESARROLLO", "PREGUNTA DE DESARROLLO"] else ("📋" if categoria in ["SUPUESTOS", "SUPUESTOS PRÁCTICOS"] else ("🔄" if es_r else ("🏆" if categoria == "EXAMENES" else "📘")))
                         et = "<span style='background:#fff3cd; color:#856404 !important; padding:1px 5px; border-radius:4px; font-size:10.5px; margin-left:5px;'>REPASO</span>" if es_r else ""
+                        insignia_html = construir_insignia_progreso_html(mapa_prog_cat.get(tn)) if rol != "INVITADO" else ""
                         cn, cb = st.columns([4.6, 1])
                         with cn:
                             st.markdown(
-                                f"<div style='display:flex; align-items:center; gap:6px; padding:1px 0; font-size:13.2px; line-height:1.25; color:#1E293B !important;'>"
+                                f"<div style='display:flex; align-items:center; gap:6px; padding:1px 0; font-size:13.2px; line-height:1.35; color:#1E293B !important;'>"
                                 f"<span style='flex-shrink:0; font-size:14px;'>{ic}</span>"
-                                f"<span style='font-weight:600; color:#1E293B !important; word-break:break-word;'>{tn}{et}</span>"
+                                f"<span style='font-weight:600; color:#1E293B !important; word-break:break-word;'>{tn}{et}{insignia_html}</span>"
                                 f"</div>",
                                 unsafe_allow_html=True
                             )
@@ -10317,6 +11433,90 @@ if not st.session_state.questions:
                         else: procesar_preguntas(rqs, barajar=True)
 
     if es_admin:
+        with st.expander("🎓 Herramienta Admin: Consultar Progreso y Descargar Informe PDF de cualquier Alumno"):
+            st.markdown(
+                "Consulta en tiempo real el historial de cualquier alumno registrado en **`REGISTRO ALUMNOS OPOSICIONA`** y descarga su **Informe Personalizado de Progreso en PDF** para tutorías."
+            )
+            ca_btn, ca_manual = st.columns([1.3, 2.2])
+            with ca_btn:
+                if st.button("🔄 Cargar lista de alumnos", key="btn_adm_cargar_alumnos_prog", use_container_width=True):
+                    with st.spinner("Consultando alumnos en Google Sheets..."):
+                        st.session_state["_admin_lista_alumnos_progreso"] = listar_alumnos_con_progreso_remoto()
+            lista_al_adm = st.session_state.get("_admin_lista_alumnos_progreso") or []
+            with ca_manual:
+                email_manual_adm = st.text_input(
+                    "O introduce directamente el correo de un alumno:",
+                    placeholder="alumno@ejemplo.com",
+                    label_visibility="collapsed",
+                    key="in_adm_email_prog_manual"
+                )
+
+            email_sel_adm = (email_manual_adm or "").lower().strip()
+            nom_sel_adm = ""
+            esp_sugerida_adm = especialidad
+
+            if lista_al_adm and not email_sel_adm:
+                opciones_al = [
+                    f"{(a.get('nombre') or a.get('email'))} — {a.get('email')} ({a.get('intentos', 0)} pruebas)"
+                    for a in lista_al_adm
+                ]
+                idx_al_sel = st.selectbox(
+                    f"Selecciona un alumno ({len(lista_al_adm)} con actividad en la hoja):",
+                    range(len(opciones_al)),
+                    format_func=lambda i: opciones_al[i],
+                    key="sel_adm_alumno_prog"
+                )
+                ficha_al_adm = lista_al_adm[idx_al_sel]
+                email_sel_adm = ficha_al_adm.get("email", "")
+                nom_sel_adm = ficha_al_adm.get("nombre", "")
+                if "GESTI" in str(ficha_al_adm.get("especialidad", "")).upper():
+                    esp_sugerida_adm = "GESTION"
+                elif "ADMIN" in str(ficha_al_adm.get("especialidad", "")).upper():
+                    esp_sugerida_adm = "ADMINISTRATIVOS"
+
+            if email_sel_adm:
+                ca_esp, ca_act = st.columns([1.6, 1.4])
+                with ca_esp:
+                    esp_informe_adm = st.radio(
+                        "Especialidad del informe:",
+                        ["ADMINISTRATIVOS", "GESTION"],
+                        index=1 if esp_sugerida_adm == "GESTION" else 0,
+                        horizontal=True,
+                        key="rad_adm_esp_informe"
+                    )
+                with ca_act:
+                    if st.button("🔍 Consultar / Actualizar ficha", key="btn_adm_ver_prog_al", use_container_width=True, type="primary"):
+                        with st.spinner(f"Obteniendo progreso de {email_sel_adm}..."):
+                            st.session_state["_admin_prog_ficha_actual"] = consultar_progreso_alumno_remoto(email_sel_adm)
+
+                ficha_prog_adm = st.session_state.get("_admin_prog_ficha_actual")
+                if isinstance(ficha_prog_adm, dict) and ficha_prog_adm.get("email") == email_sel_adm:
+                    cat_adm_completo = TESTS_DISPONIBLES_COMPLETO.get(esp_informe_adm, {})
+                    res_adm_al = calcular_resumen_completo_progreso(ficha_prog_adm, esp_informe_adm, cat_adm_completo)
+                    nom_final_adm = ficha_prog_adm.get("nombre") or nom_sel_adm or email_sel_adm
+                    med_adm_txt = f"{_fmt_nota_es(res_adm_al['media_global_10'], 10)} / 10" if res_adm_al["media_global_10"] is not None else "—"
+                    st.info(
+                        f"👤 **{nom_final_adm}** (`{email_sel_adm}`) · "
+                        f"Cobertura en **{esp_informe_adm}**: **{res_adm_al['completados_total']}/{res_adm_al['disponibles_total']}** ({res_adm_al['cobertura_pct']}%) · "
+                        f"Intentos: **{res_adm_al['intentos_total']}** · Media global: **{med_adm_txt}**"
+                    )
+                    pdf_adm_al = generar_pdf_progreso_alumno(
+                        ficha_prog_adm,
+                        esp_informe_adm,
+                        cat_adm_completo,
+                        email_alumno=email_sel_adm,
+                        nombre_alumno=nom_final_adm
+                    )
+                    alias_arch = re.sub(r'\W+', '_', email_sel_adm.split("@")[0])
+                    st.download_button(
+                        label=f"📊 Descargar Informe PDF de {nom_final_adm}",
+                        data=pdf_adm_al,
+                        file_name=f"Informe_Progreso_{alias_arch}_{esp_informe_adm}.pdf",
+                        mime="application/pdf",
+                        use_container_width=True,
+                        key=f"btn_dl_adm_prog_{alias_arch}_{esp_informe_adm}"
+                    )
+
         with st.expander("📩 Herramienta Admin: Descargar Reportes de Alumnos en PDF (para subir al asistente en 1 clic)"):
             bandeja_rep = _obtener_bandeja_reportes_admin()
             st.markdown(
@@ -10762,11 +11962,18 @@ elif not st.session_state.finished:
     tipo_item_lbl = "Epígrafe" if es_desarrollo_epigrafe else ("Cuestión" if es_supuesto_visual else "Pregunta")
 
     if (es_abierta or es_supuesto_test_q) and tot > 1:
+        prog_nav_cache = asegurar_progreso_alumno_cargado(forzar=False) if st.session_state.get("rol") != "INVITADO" else _estructura_progreso_vacia()
+        esp_nav_act = st.session_state.get("test_esp") or st.session_state.get("saved_esp") or ""
+        cat_nav_act = st.session_state.get("test_cat") or st.session_state.get("saved_cat") or ""
         etiquetas_nav = []
         for i_q, q_nav in enumerate(st.session_state.questions):
             t_nav = re.sub(r'\s+', ' ', q_nav.get("question_text", f"{tipo_item_lbl} {i_q+1}")).strip()
-            t_corto = t_nav[:92] + ("..." if len(t_nav) > 92 else "")
-            etiquetas_nav.append(f"{i_q+1}. {t_corto}" if not re.match(r'^(?:EP[ÍI]GRAFE|PREGUNTA|\d+)', t_corto, re.IGNORECASE) else t_corto)
+            t_corto = t_nav[:82] + ("..." if len(t_nav) > 82 else "")
+            base_lbl = f"{i_q+1}. {t_corto}" if not re.match(r'^(?:EP[ÍI]GRAFE|PREGUNTA|\d+)', t_corto, re.IGNORECASE) else t_corto
+            pref_prog_sub = obtener_etiqueta_progreso_subelemento(
+                prog_nav_cache, esp_nav_act, cat_nav_act, nombre_test_act, i_q, texto_item=t_nav
+            )
+            etiquetas_nav.append(f"{pref_prog_sub}{base_lbl}")
 
         def _cambiar_epigrafe_selector():
             limpiar_estados_reportes_error()
