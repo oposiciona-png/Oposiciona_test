@@ -9853,7 +9853,6 @@ def consultar_progreso_alumno_remoto(email_objetivo):
     if not em or not url or not url.startswith("https://script.google.com/"):
         return _estructura_progreso_vacia(em)
     try:
-        # Petición GET de solo lectura a doGet para máxima seguridad (nunca inserta filas accidentales)
         r = requests.get(
             url,
             params={"accion": "obtener_progreso_alumno", "email": em, "_t": int(time.time())},
@@ -10069,11 +10068,16 @@ def obtener_progreso_documento_catalogo(progreso_data, especialidad, categoria, 
             return {"realizado": False}
 
         tot_int = sum(max(1, int(it.get("intentos", 1))) for it, _ in coincidentes)
+        max_int_ep = max((max(1, int(it.get("intentos", 1))) for it, _ in coincidentes), default=1)
         suma_pond = sum(float(it.get("nota_media", 0.0)) * max(1, int(it.get("intentos", 1))) for it, _ in coincidentes)
         media_50 = round(suma_pond / max(1, tot_int), 2)
         mejor_50 = round(max(float(it.get("mejor_nota", 0.0)) for it, _ in coincidentes), 2)
         ordenados_rec = sorted(coincidentes, key=lambda par: int(par[0].get("last_row", 0)))
         ult_it = ordenados_rec[-1][0]
+        ultima_50 = round(
+            sum(float(it.get("ultima_nota", it.get("nota_media", 0.0))) for it, _ in coincidentes) / max(1, len(coincidentes)),
+            2
+        )
         dur_tot = sum(int(it.get("duracion_seg", 0)) for it, _ in coincidentes)
 
         ep_map_num = {}
@@ -10083,17 +10087,24 @@ def obtener_progreso_documento_catalogo(progreso_data, especialidad, categoria, 
                 ep_map_num[n_ep] = it
             ep_map_txt[clave_flexible_progreso_test(it.get("test", ""))] = it
 
+        aprobado_50 = (ultima_50 >= 25.0)
+        reintento_50 = bool(aprobado_50 and max_int_ep >= 2)
+        estado_50 = ("superado_reintento" if reintento_50 else "superado_1") if aprobado_50 else "a_reforzar"
+
         return {
             "realizado": True,
             "escala": 50,
             "intentos": tot_int,
+            "intentos_ref_reintento": max_int_ep,
             "epigrafes_practicados": len(coincidentes),
             "nota_media": media_50,
             "mejor_nota": mejor_50,
-            "ultima_nota": round(float(ult_it.get("ultima_nota", media_50)), 2),
+            "ultima_nota": ultima_50,
             "ultima_fecha": str(ult_it.get("ultima_fecha") or ""),
             "duracion_seg": dur_tot,
-            "aprobado": media_50 >= 25.0,
+            "aprobado": aprobado_50,
+            "superado_reintento": reintento_50,
+            "estado_progreso": estado_50,
             "epigrafes_num_map": ep_map_num,
             "epigrafes_txt_map": ep_map_txt,
             "items_detalle": [it for it, _ in ordenados_rec]
@@ -10122,6 +10133,7 @@ def obtener_progreso_documento_catalogo(progreso_data, especialidad, categoria, 
     mejor_10 = round(max(float(it.get("mejor_nota", 0.0)) for it in coincidentes), 2)
     ordenados_rec = sorted(coincidentes, key=lambda x: int(x.get("last_row", 0)))
     ult_it = ordenados_rec[-1]
+    ultima_10 = round(float(ult_it.get("ultima_nota", media_10)), 2)
     dur_tot = sum(int(it.get("duracion_seg", 0)) for it in coincidentes)
 
     subnotas_comb = {}
@@ -10130,17 +10142,24 @@ def obtener_progreso_documento_catalogo(progreso_data, especialidad, categoria, 
             if isinstance(s_obj, dict):
                 subnotas_comb[pk] = dict(s_obj)
 
+    aprobado_10 = (ultima_10 >= 5.0)
+    reintento_10 = bool(aprobado_10 and tot_int >= 2)
+    estado_10 = ("superado_reintento" if reintento_10 else "superado_1") if aprobado_10 else "a_reforzar"
+
     return {
         "realizado": True,
         "escala": 10,
         "intentos": tot_int,
+        "intentos_ref_reintento": tot_int,
         "epigrafes_practicados": 0,
         "nota_media": media_10,
         "mejor_nota": mejor_10,
-        "ultima_nota": round(float(ult_it.get("ultima_nota", media_10)), 2),
+        "ultima_nota": ultima_10,
         "ultima_fecha": str(ult_it.get("ultima_fecha") or ""),
         "duracion_seg": dur_tot,
-        "aprobado": media_10 >= 5.0,
+        "aprobado": aprobado_10,
+        "superado_reintento": reintento_10,
+        "estado_progreso": estado_10,
         "subnotas": subnotas_comb
     }
 
@@ -10150,16 +10169,24 @@ def _fmt_nota_es(valor, escala=10, con_sufijo=False):
         return f"{s}/50" if escala == 50 else f"{s}/10"
     return f"{s}/50" if escala == 50 else s
 
+def _ordinal_intento_es(n_int):
+    n = max(1, int(n_int))
+    if n in (1, 3):
+        return f"{n}.er int."
+    return f"{n}.º int."
+
 def construir_insignia_progreso_html(info_prog):
     if not isinstance(info_prog, dict) or not info_prog.get("realizado"):
         return ""
     escala = int(info_prog.get("escala", 10))
     n_int = int(info_prog.get("intentos", 1))
-    media_str = _fmt_nota_es(info_prog.get("nota_media", 0.0), escala=escala)
-    mejor_str = _fmt_nota_es(info_prog.get("mejor_nota", 0.0), escala=escala, con_sufijo=True)
-    ult_str = _fmt_nota_es(info_prog.get("ultima_nota", 0.0), escala=escala, con_sufijo=True)
+    ult_val = info_prog.get("ultima_nota", info_prog.get("nota_media", 0.0))
+    ult_str = _fmt_nota_es(ult_val, escala=escala)
+    ult_str_suf = _fmt_nota_es(ult_val, escala=escala, con_sufijo=True)
+    media_str_suf = _fmt_nota_es(info_prog.get("nota_media", ult_val), escala=escala, con_sufijo=True)
+    mejor_str = _fmt_nota_es(info_prog.get("mejor_nota", ult_val), escala=escala, con_sufijo=True)
     fecha_str = info_prog.get("ultima_fecha") or "reciente"
-    aprobado = bool(info_prog.get("aprobado", True))
+    estado = info_prog.get("estado_progreso") or ("superado_1" if info_prog.get("aprobado", True) else "a_reforzar")
 
     if escala == 50 and info_prog.get("epigrafes_practicados", 0) > 0:
         n_ep = int(info_prog["epigrafes_practicados"])
@@ -10167,18 +10194,23 @@ def construir_insignia_progreso_html(info_prog):
     else:
         lbl_int = f"{n_int} {'intento' if n_int == 1 else 'intentos'}"
 
-    if aprobado:
+    if estado == "superado_1":
         bg, fg, bd, ico = "#DCFCE7", "#166534", "#86EFAC", "✅"
+        texto_badge = f"{ico} {lbl_int} · Nota: {ult_str}"
+    elif estado == "superado_reintento":
+        bg, fg, bd, ico = "#DBEAFE", "#1E40AF", "#60A5FA", "🔵"
+        texto_badge = f"{ico} ✓ {lbl_int} · Última: {ult_str}"
     else:
-        bg, fg, bd, ico = "#FEF3C7", "#92400E", "#FCD34D", "⚠️"
+        bg, fg, bd, ico = "#FEF3C7", "#92400E", "#F59E0B", "⚠️"
+        texto_badge = f"{ico} {lbl_int} · Última: {ult_str} · A reforzar"
 
-    tooltip = f"Mejor nota: {mejor_str} · Última nota: {ult_str} · Último repaso: {fecha_str}"
+    tooltip = f"Última nota (válida): {ult_str_suf} · Media histórica: {media_str_suf} · Mejor nota: {mejor_str} · Último intento: {fecha_str}"
     tooltip_esc = tooltip.replace('"', '&quot;')
     return (
         f"<span title=\"{tooltip_esc}\" style='display:inline-block; background:{bg}; color:{fg} !important; "
         f"-webkit-text-fill-color:{fg} !important; border:1px solid {bd}; padding:1px 7px; border-radius:999px; "
         f"font-size:11px; font-weight:700; margin-left:6px; white-space:nowrap; vertical-align:middle;'>"
-        f"{ico} {lbl_int} · Media: {media_str}</span>"
+        f"{texto_badge}</span>"
     )
 
 def obtener_etiqueta_progreso_subelemento(progreso_data, especialidad, categoria, nombre_doc, idx_cero_based, texto_item=""):
@@ -10197,19 +10229,25 @@ def obtener_etiqueta_progreso_subelemento(progreso_data, especialidad, categoria
             ep_it = (info_doc.get("epigrafes_txt_map") or {}).get(cand_k)
         if not ep_it:
             return ""
-        med_ep = float(ep_it.get("nota_media", 0.0))
-        int_ep = int(ep_it.get("intentos", 1))
-        ico_ep = "✅" if med_ep >= 25.0 else "⚠️"
-        return f"{ico_ep} [Media: {_fmt_nota_es(med_ep, 50)} · {int_ep} int.] "
+        ult_ep = float(ep_it.get("ultima_nota", ep_it.get("nota_media", 0.0)))
+        int_ep = max(1, int(ep_it.get("intentos", 1)))
+        if ult_ep < 25.0:
+            return f"⚠️ [Última: {_fmt_nota_es(ult_ep, 50)} · A reforzar] "
+        if int_ep == 1:
+            return f"✅ [Nota: {_fmt_nota_es(ult_ep, 50)} · 1.er int.] "
+        return f"🔵 [Última: {_fmt_nota_es(ult_ep, 50)} · {_ordinal_intento_es(int_ep)}] "
 
     if cat_n == "SUPUESTOS":
         sub_p = (info_doc.get("subnotas") or {}).get(f"P{idx_cero_based + 1}")
         if not sub_p:
             return ""
-        med_p = float(sub_p.get("media", 0.0))
-        int_p = int(sub_p.get("intentos", 1))
-        ico_p = "✅" if med_p >= 5.0 else "⚠️"
-        return f"{ico_p} [Media: {_fmt_nota_es(med_p, 10, True)} · {int_p} int.] "
+        ult_p = float(sub_p.get("ultima", sub_p.get("media", 0.0)))
+        int_p = max(1, int(sub_p.get("intentos", 1)))
+        if ult_p < 5.0:
+            return f"⚠️ [Última: {_fmt_nota_es(ult_p, 10, True)} · A reforzar] "
+        if int_p == 1:
+            return f"✅ [Nota: {_fmt_nota_es(ult_p, 10, True)} · 1.er int.] "
+        return f"🔵 [Última: {_fmt_nota_es(ult_p, 10, True)} · {_ordinal_intento_es(int_p)}] "
 
     return ""
 
@@ -10224,64 +10262,109 @@ def calcular_resumen_completo_progreso(progreso_data, especialidad, catalogo_esp
     resumen_cats = []
     realizados_detalle = []
     pendientes_por_cat = {}
+    catalogo_completo_por_cat = {}
 
     tot_disp_global = 0
     tot_comp_global = 0
     tot_intentos_cat = 0
-    suma_nota10_pond = 0.0
-    peso_nota10 = 0
+    suma_nota10_ult = 0.0
+    cuenta_docs_evaluados = 0
 
     for cat in orden_cats:
         docs_cat = {k: v for k, v in (catalogo_especialidad.get(cat) or {}).items() if v is not None}
         docs_ord = sorted(docs_cat.keys(), key=lambda nom: clave_orden_natural_test(nom, cat)) if "clave_orden_natural_test" in globals() else list(docs_cat.keys())
         n_disp = len(docs_ord)
         n_comp = 0
+        n_sup_1 = 0
+        n_sup_re = 0
+        n_ref = 0
         int_cat = 0
         escala_cat = 50 if cat == "DESARROLLO" else 10
-        suma_cat_pond = 0.0
+        suma_cat_ult = 0.0
+        lista_hoja_ruta_cat = []
 
         for nom_doc in docs_ord:
             inf = obtener_progreso_documento_catalogo(progreso_data, especialidad, cat, nom_doc)
             if inf.get("realizado"):
                 n_comp += 1
                 ni = max(1, int(inf.get("intentos", 1)))
+                int_ref_re = max(1, int(inf.get("intentos_ref_reintento", ni)))
                 med = float(inf.get("nota_media", 0.0))
-                int_cat += ni
-                suma_cat_pond += med * ni
-                nota10_eq = (med / 5.0) if inf.get("escala") == 50 else med
-                suma_nota10_pond += nota10_eq * ni
-                peso_nota10 += ni
+                ult = float(inf.get("ultima_nota", med))
+                est_p = inf.get("estado_progreso") or ("superado_1" if inf.get("aprobado") else "a_reforzar")
 
-                realizados_detalle.append({
+                if est_p == "superado_1":
+                    n_sup_1 += 1
+                elif est_p == "superado_reintento":
+                    n_sup_re += 1
+                else:
+                    n_ref += 1
+
+                int_cat += ni
+                suma_cat_ult += ult
+                nota10_eq = (ult / 5.0) if inf.get("escala") == 50 else ult
+                suma_nota10_ult += nota10_eq
+                cuenta_docs_evaluados += 1
+
+                ficha_doc = {
                     "categoria": cat,
                     "documento": nom_doc,
+                    "realizado": True,
                     "escala": int(inf.get("escala", 10)),
                     "intentos": ni,
+                    "intentos_ref_reintento": int_ref_re,
                     "epigrafes_practicados": int(inf.get("epigrafes_practicados", 0)),
                     "nota_media": med,
                     "nota10_eq": round(nota10_eq, 2),
-                    "mejor_nota": float(inf.get("mejor_nota", med)),
-                    "ultima_nota": float(inf.get("ultima_nota", med)),
+                    "mejor_nota": float(inf.get("mejor_nota", ult)),
+                    "ultima_nota": ult,
                     "ultima_fecha": inf.get("ultima_fecha", ""),
                     "aprobado": bool(inf.get("aprobado", True)),
+                    "superado_reintento": bool(inf.get("superado_reintento", False)),
+                    "estado_progreso": est_p,
                     "items_detalle": inf.get("items_detalle", [])
-                })
+                }
+                realizados_detalle.append(ficha_doc)
+                lista_hoja_ruta_cat.append(ficha_doc)
             else:
                 pendientes_por_cat.setdefault(cat, []).append(nom_doc)
+                lista_hoja_ruta_cat.append({
+                    "categoria": cat,
+                    "documento": nom_doc,
+                    "realizado": False,
+                    "escala": escala_cat,
+                    "intentos": 0,
+                    "intentos_ref_reintento": 0,
+                    "epigrafes_practicados": 0,
+                    "nota_media": None,
+                    "nota10_eq": None,
+                    "mejor_nota": None,
+                    "ultima_nota": None,
+                    "ultima_fecha": "",
+                    "aprobado": False,
+                    "superado_reintento": False,
+                    "estado_progreso": "pendiente",
+                    "items_detalle": []
+                })
 
+        catalogo_completo_por_cat[cat] = lista_hoja_ruta_cat
         tot_disp_global += n_disp
         tot_comp_global += n_comp
         tot_intentos_cat += int_cat
-        media_cat = round(suma_cat_pond / int_cat, 2) if int_cat > 0 else None
+        media_cat_ult = round(suma_cat_ult / n_comp, 2) if n_comp > 0 else None
 
         resumen_cats.append({
             "categoria": cat,
             "disponibles": n_disp,
             "completados": n_comp,
+            "superados_1": n_sup_1,
+            "superados_reintento": n_sup_re,
+            "a_reforzar": n_ref,
+            "pendientes": n_disp - n_comp,
             "cobertura_pct": round((n_comp / n_disp) * 100.0, 1) if n_disp > 0 else 0.0,
             "intentos": int_cat,
             "escala": escala_cat,
-            "nota_media": media_cat
+            "nota_media": media_cat_ult
         })
 
     simulacros_list = []
@@ -10291,24 +10374,30 @@ def calcular_resumen_completo_progreso(progreso_data, especialidad, catalogo_esp
             if not esp_it or esp_it == (especialidad or "").strip().upper():
                 ni_s = max(1, int(it.get("intentos", 1)))
                 med_s = float(it.get("nota_media", 0.0))
+                ult_s = float(it.get("ultima_nota", med_s))
+                aprob_s = ult_s >= 5.0
+                reint_s = bool(aprob_s and ni_s >= 2)
                 simulacros_list.append({
                     "categoria": "SIMULACRO",
                     "documento": str(it.get("test", "Simulacro Global")),
                     "escala": 10,
                     "intentos": ni_s,
+                    "intentos_ref_reintento": ni_s,
                     "epigrafes_practicados": 0,
                     "nota_media": med_s,
-                    "nota10_eq": med_s,
-                    "mejor_nota": float(it.get("mejor_nota", med_s)),
-                    "ultima_nota": float(it.get("ultima_nota", med_s)),
+                    "nota10_eq": ult_s,
+                    "mejor_nota": float(it.get("mejor_nota", ult_s)),
+                    "ultima_nota": ult_s,
                     "ultima_fecha": str(it.get("ultima_fecha", "")),
-                    "aprobado": med_s >= 5.0
+                    "aprobado": aprob_s,
+                    "superado_reintento": reint_s,
+                    "estado_progreso": ("superado_reintento" if reint_s else "superado_1") if aprob_s else "a_reforzar"
                 })
                 tot_intentos_cat += ni_s
-                suma_nota10_pond += med_s * ni_s
-                peso_nota10 += ni_s
+                suma_nota10_ult += ult_s
+                cuenta_docs_evaluados += 1
 
-    media_global_10 = round(suma_nota10_pond / peso_nota10, 2) if peso_nota10 > 0 else None
+    media_global_10 = round(suma_nota10_ult / cuenta_docs_evaluados, 2) if cuenta_docs_evaluados > 0 else None
     cobertura_global_pct = round((tot_comp_global / tot_disp_global) * 100.0, 1) if tot_disp_global > 0 else 0.0
 
     a_reforzar = sorted(
@@ -10318,7 +10407,7 @@ def calcular_resumen_completo_progreso(progreso_data, especialidad, catalogo_esp
 
     consolidados = sorted(
         [r for r in realizados_detalle if r["aprobado"] and r["nota10_eq"] >= 6.5],
-        key=lambda r: (-r["nota10_eq"], -r["intentos"])
+        key=lambda r: (-r["nota10_eq"], 0 if not r["superado_reintento"] else 1, -r["intentos"])
     )[:6]
 
     tiempo_seg = int(progreso_data.get("tiempo_total_seg", 0))
@@ -10336,6 +10425,7 @@ def calcular_resumen_completo_progreso(progreso_data, especialidad, catalogo_esp
         "realizados_detalle": realizados_detalle,
         "simulacros_detalle": simulacros_list,
         "pendientes_por_categoria": pendientes_por_cat,
+        "catalogo_completo_por_categoria": catalogo_completo_por_cat,
         "a_reforzar": a_reforzar,
         "consolidados": consolidados
     }
@@ -10346,7 +10436,7 @@ def _sanitizar_pdf_winansi(texto):
     s = str(texto)
     reemplazos = {
         "✨": "* ", "✅": "[OK] ", "⚠️": "[!] ", "⏳": "[Pend.] ", "📊": "", "📈": "",
-        "📘": "", "📋": "", "📝": "", "🏆": "", "🔄": "", "🎯": "",
+        "📘": "", "📋": "", "📝": "", "🏆": "", "🔄": "", "🎯": "", "🔵": "",
         "≥": ">=", "≤": "<=", "→": "->", "➔": "->", "•": "-", "·": "-",
         "—": "-", "–": "-", "“": '"', "”": '"', "’": "'", "‘": "'", "\u00a0": " "
     }
@@ -10426,6 +10516,31 @@ def _dibujar_celda_pdf(pagina, x1, y1, x2, y2, texto, fontsize=8.0, fontname="he
     y_base = float(y1) + (float(y2 - y1) / 2.0) + float(fontsize) * 0.34
     pagina.insert_text((x_pos, y_base), txt_fin, fontsize=fontsize, fontname=fontname, color=color)
 
+def _dibujar_icono_estado_hoja_ruta_pdf(pagina, x, by, estado, sz=7.8):
+    """
+    Dibuja un icono vectorial nítido para los 4 estados de la Hoja de Ruta:
+    - superado_1: casilla verde rellena con check blanco (superado en 1.er intento)
+    - superado_reintento: casilla azul rellena con check blanco (superado en 2.º o posterior intento)
+    - a_reforzar: casilla ámbar/naranja rellena con signo '!' blanco (realizado suspenso / a reforzar)
+    - pendiente: casilla blanca vacía con borde gris
+    """
+    r_box = fitz.Rect(x, by, x + sz, by + sz)
+    if estado == "superado_1":
+        pagina.draw_rect(r_box, color=(0.067, 0.459, 0.216), fill=(0.086, 0.639, 0.290), width=0.6)
+        pagina.draw_line((x + sz * 0.21, by + sz * 0.53), (x + sz * 0.42, by + sz * 0.75), color=(1.0, 1.0, 1.0), width=1.2)
+        pagina.draw_line((x + sz * 0.42, by + sz * 0.75), (x + sz * 0.81, by + sz * 0.25), color=(1.0, 1.0, 1.0), width=1.2)
+    elif estado == "superado_reintento":
+        pagina.draw_rect(r_box, color=(0.114, 0.306, 0.847), fill=(0.145, 0.388, 0.922), width=0.6)
+        pagina.draw_line((x + sz * 0.21, by + sz * 0.53), (x + sz * 0.42, by + sz * 0.75), color=(1.0, 1.0, 1.0), width=1.2)
+        pagina.draw_line((x + sz * 0.42, by + sz * 0.75), (x + sz * 0.81, by + sz * 0.25), color=(1.0, 1.0, 1.0), width=1.2)
+    elif estado == "a_reforzar":
+        pagina.draw_rect(r_box, color=(0.706, 0.325, 0.035), fill=(0.851, 0.467, 0.024), width=0.6)
+        cx = x + sz * 0.50
+        pagina.draw_line((cx, by + sz * 0.19), (cx, by + sz * 0.58), color=(1.0, 1.0, 1.0), width=1.35)
+        pagina.draw_rect(fitz.Rect(cx - 0.65, by + sz * 0.70, cx + 0.65, by + sz * 0.84), color=None, fill=(1.0, 1.0, 1.0))
+    else:
+        pagina.draw_rect(r_box, color=(0.45, 0.52, 0.61), fill=(1.0, 1.0, 1.0), width=0.7)
+
 def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialidad, email_alumno="", nombre_alumno=""):
     res = calcular_resumen_completo_progreso(progreso_data, especialidad, catalogo_especialidad)
     doc = fitz.open()
@@ -10434,18 +10549,21 @@ def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialid
     ANCHO = M_R - M_L
     Y_MAX = 792
 
-    C_NAVY = (0.118, 0.227, 0.541)      # #1E3A8A
-    C_BLUE = (0.122, 0.467, 0.706)      # #1F77B4
-    C_BLUE_BG = (0.937, 0.965, 1.0)     # #EFF6FF
-    C_BLUE_BD = (0.576, 0.773, 0.992)   # #93C5FD
-    C_DARK = (0.059, 0.090, 0.165)      # #0F172A
-    C_MUTED = (0.278, 0.333, 0.412)     # #475569
-    C_ZEBRA = (0.973, 0.980, 0.988)     # #F8FAFC
-    C_BORDER = (0.796, 0.835, 0.882)    # #CBD5E1
-    C_GREEN = (0.086, 0.396, 0.204)     # #166534
-    C_GREEN_BG = (0.941, 0.992, 0.957)  # #F0FDF4
-    C_AMBER = (0.573, 0.251, 0.055)     # #92400E
-    C_AMBER_BG = (1.0, 0.984, 0.922)    # #FFFBEB
+    C_NAVY = (0.118, 0.227, 0.541)       # #1E3A8A
+    C_BLUE = (0.122, 0.467, 0.706)       # #1F77B4
+    C_BLUE_PASS = (0.114, 0.306, 0.847)  # #1D4ED8 (Superado en 2.º+ intento)
+    C_BLUE_BG = (0.937, 0.965, 1.0)      # #EFF6FF
+    C_BLUE_BD = (0.576, 0.773, 0.992)    # #93C5FD
+    C_DARK = (0.059, 0.090, 0.165)       # #0F172A
+    C_MUTED = (0.278, 0.333, 0.412)      # #475569
+    C_ZEBRA = (0.973, 0.980, 0.988)      # #F8FAFC
+    C_BORDER = (0.796, 0.835, 0.882)     # #CBD5E1
+    C_GREEN = (0.086, 0.396, 0.204)      # #166534 (Superado en 1.er intento)
+    C_GREEN_BG = (0.941, 0.992, 0.957)   # #F0FDF4
+    C_GREEN_BD = (0.655, 0.925, 0.749)   # #A7ECBF
+    C_AMBER = (0.655, 0.255, 0.035)      # #A74109 (A reforzar / Suspenso)
+    C_AMBER_BG = (1.0, 0.980, 0.910)     # #FFFAE8
+    C_AMBER_BD = (0.965, 0.737, 0.235)   # #F6BC3C
     C_WHITE = (1.0, 1.0, 1.0)
 
     etiquetas_cortas_cat = {
@@ -10540,7 +10658,7 @@ def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialid
     kpis = [
         ("COBERTURA TEMARIO", f"{res['completados_total']} / {res['disponibles_total']}", f"{str(pct_cob).replace('.', ',')}% del catálogo"),
         ("PRUEBAS REALIZADAS", str(res["intentos_total"]), "Intentos finalizados"),
-        ("NOTA MEDIA GLOBAL", med_glob_txt, "Escala homogénea 0-10"),
+        ("NOTA MEDIA ACTUAL", med_glob_txt, "Sobre últimas notas (0-10)"),
         ("TIEMPO ENTRENADO", tiempo_txt, "Tiempo efectivo total"),
     ]
     for idx_k, (k_tit, k_val, k_sub) in enumerate(kpis):
@@ -10559,13 +10677,13 @@ def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialid
     cols_cat = [
         ("Categoría", M_L, M_L + 195, 0),
         ("Completados / Disp.", M_L + 195, M_L + 307, 1),
-        ("Cobertura", M_L + 307, M_L + 385, 1),
-        ("Intentos", M_L + 385, M_L + 450, 1),
-        ("Nota Media", M_L + 450, M_R, 1),
+        ("Cobertura", M_L + 307, M_L + 382, 1),
+        ("Intentos", M_L + 382, M_L + 444, 1),
+        ("Media (Últ. nota)", M_L + 444, M_R, 1),
     ]
     p.draw_rect(fitz.Rect(M_L, y, M_R, y + 20), color=C_NAVY, fill=C_NAVY)
     for c_lbl, cx1, cx2, c_al in cols_cat:
-        _dibujar_celda_pdf(p, cx1, y, cx2, y + 20, c_lbl, fontsize=8.2, fontname="hebo", color=C_WHITE, align=c_al, pad_x=6)
+        _dibujar_celda_pdf(p, cx1, y, cx2, y + 20, c_lbl, fontsize=8.0, fontname="hebo", color=C_WHITE, align=c_al, pad_x=5)
     estado_pag["y"] = y + 20
 
     nombres_bonitos_cat = {
@@ -10578,7 +10696,7 @@ def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialid
     filas_cat_pdf = list(res["resumen_categorias"])
     if res["simulacros_detalle"]:
         int_sim = sum(s["intentos"] for s in res["simulacros_detalle"])
-        med_sim = sum(s["nota_media"] * s["intentos"] for s in res["simulacros_detalle"]) / max(1, int_sim)
+        med_sim_ult = sum(s["ultima_nota"] for s in res["simulacros_detalle"]) / max(1, len(res["simulacros_detalle"]))
         filas_cat_pdf.append({
             "categoria": "SIMULACRO",
             "disponibles": len(res["simulacros_detalle"]),
@@ -10586,7 +10704,7 @@ def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialid
             "cobertura_pct": 100.0,
             "intentos": int_sim,
             "escala": 10,
-            "nota_media": round(med_sim, 2)
+            "nota_media": round(med_sim_ult, 2)
         })
         nombres_bonitos_cat["SIMULACRO"] = "Simulacros Globales Aleatorios"
 
@@ -10611,12 +10729,12 @@ def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialid
             if idx_col == 4 and rc["nota_media"] is not None:
                 umbral_c = 25.0 if rc["escala"] == 50 else 5.0
                 col_txt = C_GREEN if rc["nota_media"] >= umbral_c else C_AMBER
-            _dibujar_celda_pdf(p, cx1, y, cx2, y + 18.5, vals_rc[idx_col], fontsize=8.2, fontname=fn_c, color=col_txt, align=c_al, pad_x=6)
+            _dibujar_celda_pdf(p, cx1, y, cx2, y + 18.5, vals_rc[idx_col], fontsize=8.1, fontname=fn_c, color=col_txt, align=c_al, pad_x=5)
         estado_pag["y"] = y + 18.5
     estado_pag["y"] += 8
 
     # --- SECCIÓN 2: SEMÁFORO DE PRIORIDADES DE ESTUDIO ---
-    _titulo_seccion("2", "SEMÁFORO DE PRIORIDADES DE ESTUDIO")
+    _titulo_seccion("2", "SEMÁFORO DE PRIORIDADES DE ESTUDIO (SEGÚN ÚLTIMA NOTA)")
     a_ref = res["a_reforzar"]
     cons = res["consolidados"]
     n_filas_sem = max(1, max(len(a_ref), len(cons)))
@@ -10630,30 +10748,33 @@ def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialid
     p.draw_rect(fitz.Rect(x_izq_1, y, x_izq_2, y + 20), color=(0.96, 0.62, 0.04), fill=(0.996, 0.953, 0.780), width=0.6)
     _dibujar_celda_pdf(p, x_izq_1 + 6, y, x_izq_2 - 6, y + 20, "PRIORITARIOS A REFORZAR / REPASAR", fontsize=8.2, fontname="hebo", color=C_AMBER, align=0, pad_x=2)
     if not a_ref:
-        msg_ref = "Sin temas con media baja actualmente." if res["realizados_detalle"] else "Completa tus primeros tests para ver recomendaciones."
+        msg_ref = "Sin temas con última nota baja actualmente." if res["realizados_detalle"] else "Completa tus primeros tests para ver recomendaciones."
         _dibujar_celda_pdf(p, x_izq_1 + 6, y + 23, x_izq_2 - 6, y + 39, msg_ref, fontsize=7.8, fontname="heit", color=C_MUTED, align=0, pad_x=2)
     else:
         for i_r, it_r in enumerate(a_ref):
             yr = y + 22 + i_r * 14.5
-            med_r = _fmt_nota_es(it_r["nota_media"], it_r["escala"], con_sufijo=True)
+            ult_r = _fmt_nota_es(it_r["ultima_nota"], it_r["escala"], con_sufijo=True)
             et_c = etiquetas_cortas_cat.get(it_r["categoria"], it_r["categoria"][:4])
-            _dibujar_celda_pdf(p, x_izq_1 + 6, yr, x_izq_2 - 50, yr + 14, f"- [{et_c}] {it_r['documento']}", fontsize=7.6, fontname="helv", color=C_DARK, align=0, pad_x=2)
-            _dibujar_celda_pdf(p, x_izq_2 - 50, yr, x_izq_2 - 6, yr + 14, med_r, fontsize=7.6, fontname="hebo", color=C_AMBER, align=2, pad_x=2)
+            _dibujar_celda_pdf(p, x_izq_1 + 6, yr, x_izq_2 - 54, yr + 14, f"- [{et_c}] {it_r['documento']}", fontsize=7.6, fontname="helv", color=C_DARK, align=0, pad_x=2)
+            _dibujar_celda_pdf(p, x_izq_2 - 54, yr, x_izq_2 - 6, yr + 14, ult_r, fontsize=7.6, fontname="hebo", color=C_AMBER, align=2, pad_x=2)
 
     x_der_1, x_der_2 = M_L + mitad_w + 10, M_R
     p.draw_rect(fitz.Rect(x_der_1, y, x_der_2, y + alto_sem), color=(0.13, 0.77, 0.37), fill=C_GREEN_BG, width=0.9)
     p.draw_rect(fitz.Rect(x_der_1, y, x_der_2, y + 20), color=(0.13, 0.77, 0.37), fill=(0.863, 0.988, 0.906), width=0.6)
     _dibujar_celda_pdf(p, x_der_1 + 6, y, x_der_2 - 6, y + 20, "TEMAS MÁS CONSOLIDADOS", fontsize=8.2, fontname="hebo", color=C_GREEN, align=0, pad_x=2)
     if not cons:
-        msg_con = "Supera el 6,50 de media para consolidar temas." if res["realizados_detalle"] else "Aún no hay temas consolidados registrados."
+        msg_con = "Supera el 6,50 en tu última nota para consolidar temas." if res["realizados_detalle"] else "Aún no hay temas consolidados registrados."
         _dibujar_celda_pdf(p, x_der_1 + 6, y + 23, x_der_2 - 6, y + 39, msg_con, fontsize=7.8, fontname="heit", color=C_MUTED, align=0, pad_x=2)
     else:
         for i_c, it_c in enumerate(cons):
             yc = y + 22 + i_c * 14.5
-            med_c = _fmt_nota_es(it_c["nota_media"], it_c["escala"], con_sufijo=True)
+            ult_c = _fmt_nota_es(it_c["ultima_nota"], it_c["escala"], con_sufijo=True)
+            if it_c.get("superado_reintento"):
+                ult_c = f"{ult_c} ({it_c['intentos_ref_reintento']}.º)"
+            col_cons_nota = C_BLUE_PASS if it_c.get("superado_reintento") else C_GREEN
             et_c = etiquetas_cortas_cat.get(it_c["categoria"], it_c["categoria"][:4])
-            _dibujar_celda_pdf(p, x_der_1 + 6, yc, x_der_2 - 50, yc + 14, f"- [{et_c}] {it_c['documento']}", fontsize=7.6, fontname="helv", color=C_DARK, align=0, pad_x=2)
-            _dibujar_celda_pdf(p, x_der_2 - 50, yc, x_der_2 - 6, yc + 14, med_c, fontsize=7.6, fontname="hebo", color=C_GREEN, align=2, pad_x=2)
+            _dibujar_celda_pdf(p, x_der_1 + 6, yc, x_der_2 - 66, yc + 14, f"- [{et_c}] {it_c['documento']}", fontsize=7.6, fontname="helv", color=C_DARK, align=0, pad_x=2)
+            _dibujar_celda_pdf(p, x_der_2 - 66, yc, x_der_2 - 6, yc + 14, ult_c, fontsize=7.5, fontname="hebo", color=col_cons_nota, align=2, pad_x=2)
 
     estado_pag["y"] = y + alto_sem + 8
 
@@ -10699,6 +10820,9 @@ def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialid
             if esc_d == 50 and rd.get("epigrafes_practicados", 0) > 0:
                 nom_d = f"{nom_d} ({rd['epigrafes_practicados']} epígr.)"
 
+            est_rd = rd.get("estado_progreso") or ("superado_1" if rd["aprobado"] else "a_reforzar")
+            col_ult_rd = C_GREEN if est_rd == "superado_1" else (C_BLUE_PASS if est_rd == "superado_reintento" else C_AMBER)
+
             vals_d = [
                 etiquetas_tabla_cat.get(rd["categoria"], rd["categoria"][:10]),
                 nom_d,
@@ -10709,8 +10833,8 @@ def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialid
                 str(rd["ultima_fecha"] or "—")
             ]
             for idx_c, (_, cx1, cx2, c_al) in enumerate(cols_det):
-                fn_d = "hebo" if idx_c == 3 else "helv"
-                col_d = (C_GREEN if rd["aprobado"] else C_AMBER) if idx_c == 3 else (C_MUTED if idx_c == 0 else C_DARK)
+                fn_d = "hebo" if idx_c == 5 else "helv"
+                col_d = col_ult_rd if idx_c == 5 else (C_MUTED if idx_c == 0 else C_DARK)
                 _dibujar_celda_pdf(p, cx1, y, cx2, y + 17.5, vals_d[idx_c], fontsize=7.6, fontname=fn_d, color=col_d, align=c_al, pad_x=2.5)
             estado_pag["y"] = y + 17.5
 
@@ -10723,59 +10847,126 @@ def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialid
                 p.draw_rect(fitz.Rect(M_L, ys, M_R, ys + 15.0), color=C_BORDER, fill=(0.95, 0.97, 1.0), width=0.35)
                 ep_nom = "> " + str(ep_sub.get("test", ""))
                 med_ep_v = float(ep_sub.get("nota_media", 0.0))
+                ult_ep_v = float(ep_sub.get("ultima_nota", med_ep_v))
+                int_ep_v = max(1, int(ep_sub.get("intentos", 1)))
+                col_ep_ult = C_AMBER if ult_ep_v < 25.0 else (C_GREEN if int_ep_v == 1 else C_BLUE_PASS)
                 vals_ep = [
                     "  Epígrafe",
                     ep_nom,
-                    str(ep_sub.get("intentos", 1)),
+                    str(int_ep_v),
                     _fmt_nota_es(med_ep_v, 50, True),
-                    _fmt_nota_es(ep_sub.get("mejor_nota", med_ep_v), 50, True),
-                    _fmt_nota_es(ep_sub.get("ultima_nota", med_ep_v), 50, True),
+                    _fmt_nota_es(ep_sub.get("mejor_nota", ult_ep_v), 50, True),
+                    _fmt_nota_es(ult_ep_v, 50, True),
                     str(ep_sub.get("ultima_fecha") or "—")
                 ]
                 for idx_c, (_, cx1, cx2, c_al) in enumerate(cols_det):
-                    fn_ep = "hebo" if idx_c == 3 else "helv"
-                    col_ep = (C_GREEN if med_ep_v >= 25.0 else C_AMBER) if idx_c == 3 else C_MUTED
+                    fn_ep = "hebo" if idx_c == 5 else "helv"
+                    col_ep = col_ep_ult if idx_c == 5 else C_MUTED
                     _dibujar_celda_pdf(p, cx1, ys, cx2, ys + 15.0, vals_ep[idx_c], fontsize=7.1, fontname=fn_ep, color=col_ep, align=c_al, pad_x=2.5)
                 estado_pag["y"] = ys + 15.0
 
     estado_pag["y"] += 8
 
-    # --- SECCIÓN 4: HOJA DE RUTA — CONTENIDOS PENDIENTES DE ESTRENAR ---
-    _titulo_seccion("4", "HOJA DE RUTA — CONTENIDOS PENDIENTES DE ESTRENAR")
-    pend_map = res["pendientes_por_categoria"]
-    total_pend = sum(len(v) for v in pend_map.values())
-    if total_pend == 0:
-        p = _asegurar_espacio(24)
-        _dibujar_celda_pdf(p, M_L + 4, estado_pag["y"] + 2, M_R - 4, estado_pag["y"] + 20, "¡Enhorabuena! Has completado al menos una vez todos los documentos disponibles en tu modalidad.", fontsize=8.8, fontname="hebo", color=C_GREEN, align=0, pad_x=2)
-        estado_pag["y"] += 22
-    else:
-        for cat_p, lista_pend in pend_map.items():
-            if not lista_pend:
-                continue
-            p = _asegurar_espacio(30)
-            yp = estado_pag["y"]
-            nom_cat_p = nombres_bonitos_cat.get(cat_p, cat_p)
-            _dibujar_celda_pdf(p, M_L + 2, yp, M_R, yp + 16, f"{nom_cat_p} ({len(lista_pend)} pendientes):", fontsize=8.6, fontname="hebo", color=C_NAVY, align=0, pad_x=2)
-            estado_pag["y"] = yp + 17
+    # --- SECCIÓN 4: HOJA DE RUTA DEL CATÁLOGO COMPLETO (REALIZADOS Y PENDIENTES) ---
+    _titulo_seccion("4", "HOJA DE RUTA DEL CATÁLOGO COMPLETO")
 
-            n_filas_p = (len(lista_pend) + 1) // 2
-            col_izq = lista_pend[:n_filas_p]
-            col_der = lista_pend[n_filas_p:]
-            col_w_p = (ANCHO - 14) / 2.0
-            x_c1 = M_L + 4
-            x_c2 = M_L + 4 + col_w_p + 10
+    # Leyenda horizontal de los 4 estados vectoriales
+    p = _asegurar_espacio(24)
+    y_leg = estado_pag["y"]
+    p.draw_rect(fitz.Rect(M_L, y_leg, M_R, y_leg + 18), color=C_BORDER, fill=C_ZEBRA, width=0.6)
+    items_leyenda = [
+        ("superado_1", M_L + 8, "Superado (1.er intento)", C_GREEN),
+        ("superado_reintento", M_L + 138, "Superado (2.º+ intento)", C_BLUE_PASS),
+        ("a_reforzar", M_L + 272, "A reforzar (última suspensa)", C_AMBER),
+        ("pendiente", M_L + 418, "Pendiente de estrenar", C_MUTED),
+    ]
+    for est_l, xl, txt_l, col_l in items_leyenda:
+        _dibujar_icono_estado_hoja_ruta_pdf(p, xl, y_leg + 5.1, est_l, sz=7.6)
+        _dibujar_celda_pdf(p, xl + 10.5, y_leg, xl + 132, y_leg + 18, txt_l, fontsize=7.2, fontname="hebo", color=col_l, align=0, pad_x=0)
+    estado_pag["y"] = y_leg + 23
 
-            for idx_fp in range(n_filas_p):
-                p = _asegurar_espacio(14)
-                yl = estado_pag["y"]
-                p.draw_rect(fitz.Rect(x_c1, yl + 3.2, x_c1 + 6.6, yl + 9.8), color=C_MUTED, fill=C_WHITE, width=0.7)
-                _dibujar_celda_pdf(p, x_c1 + 10, yl, x_c1 + col_w_p, yl + 13, col_izq[idx_fp], fontsize=7.5, fontname="helv", color=C_DARK, align=0, pad_x=0)
+    cat_map_completo = res.get("catalogo_completo_por_categoria") or {}
+    mapa_resumen_cat = {rc["categoria"]: rc for rc in res["resumen_categorias"]}
 
-                if idx_fp < len(col_der):
-                    p.draw_rect(fitz.Rect(x_c2, yl + 3.2, x_c2 + 6.6, yl + 9.8), color=C_MUTED, fill=C_WHITE, width=0.7)
-                    _dibujar_celda_pdf(p, x_c2 + 10, yl, M_R, yl + 13, col_der[idx_fp], fontsize=7.5, fontname="helv", color=C_DARK, align=0, pad_x=0)
-                estado_pag["y"] = yl + 13.2
-            estado_pag["y"] += 5
+    for cat_p, lista_docs_cat in cat_map_completo.items():
+        if not lista_docs_cat:
+            continue
+        p = _asegurar_espacio(34)
+        yp = estado_pag["y"]
+        nom_cat_p = nombres_bonitos_cat.get(cat_p, cat_p)
+        rc_info = mapa_resumen_cat.get(cat_p, {})
+        s1_c = rc_info.get("superados_1", 0)
+        sr_c = rc_info.get("superados_reintento", 0)
+        rf_c = rc_info.get("a_reforzar", 0)
+        pe_c = rc_info.get("pendientes", 0)
+        sub_resumen = f"{len(lista_docs_cat)} docs:  {s1_c} a la 1.ª  |  {sr_c} en 2.º+ int.  |  {rf_c} a reforzar  |  {pe_c} pendientes"
+
+        p.draw_rect(fitz.Rect(M_L, yp, M_R, yp + 16.5), color=C_BLUE_BD, fill=(0.957, 0.976, 1.0), width=0.5)
+        _dibujar_celda_pdf(p, M_L + 6, yp, M_L + 225, yp + 16.5, nom_cat_p, fontsize=8.3, fontname="hebo", color=C_NAVY, align=0, pad_x=0)
+        _dibujar_celda_pdf(p, M_L + 225, yp, M_R - 6, yp + 16.5, sub_resumen, fontsize=7.3, fontname="hebo", color=C_MUTED, align=2, pad_x=0)
+        estado_pag["y"] = yp + 19.5
+
+        n_filas_p = (len(lista_docs_cat) + 1) // 2
+        col_izq = lista_docs_cat[:n_filas_p]
+        col_der = lista_docs_cat[n_filas_p:]
+        gap_cols = 10.0
+        col_w_p = (ANCHO - gap_cols) / 2.0
+        x_c1 = M_L
+        x_c2 = M_L + col_w_p + gap_cols
+        alto_celda_hr = 14.2
+
+        def _pintar_item_hoja_ruta(pagina_hr, x_ini, y_ini, ancho_col, item_hr):
+            est_hr = item_hr.get("estado_progreso", "pendiente")
+            x_fin = x_ini + ancho_col
+            r_pill = fitz.Rect(x_ini, y_ini + 0.6, x_fin, y_ini + alto_celda_hr - 0.6)
+
+            if est_hr == "superado_1":
+                pagina_hr.draw_rect(r_pill, color=C_GREEN_BD, fill=C_GREEN_BG, width=0.45)
+                ult_txt = _fmt_nota_es(item_hr["ultima_nota"], item_hr["escala"], con_sufijo=(item_hr["escala"] == 50))
+                tag_der = f"({ult_txt})"
+                col_tag = C_GREEN
+                col_nom = C_DARK
+                fn_nom = "hebo"
+            elif est_hr == "superado_reintento":
+                pagina_hr.draw_rect(r_pill, color=C_BLUE_BD, fill=C_BLUE_BG, width=0.45)
+                ult_txt = _fmt_nota_es(item_hr["ultima_nota"], item_hr["escala"], con_sufijo=(item_hr["escala"] == 50))
+                n_ord = max(2, int(item_hr.get("intentos_ref_reintento", item_hr.get("intentos", 2))))
+                ord_corto = f"{n_ord}.er" if n_ord == 3 else f"{n_ord}.º"
+                tag_der = f"({ult_txt} · {ord_corto} int.)"
+                col_tag = C_BLUE_PASS
+                col_nom = C_DARK
+                fn_nom = "hebo"
+            elif est_hr == "a_reforzar":
+                pagina_hr.draw_rect(r_pill, color=C_AMBER_BD, fill=C_AMBER_BG, width=0.55)
+                ult_txt = _fmt_nota_es(item_hr["ultima_nota"], item_hr["escala"], con_sufijo=(item_hr["escala"] == 50))
+                tag_der = f"({ult_txt} · A reforzar)"
+                col_tag = C_AMBER
+                col_nom = C_AMBER
+                fn_nom = "hebo"
+            else:
+                tag_der = ""
+                col_tag = C_MUTED
+                col_nom = C_DARK
+                fn_nom = "helv"
+
+            _dibujar_icono_estado_hoja_ruta_pdf(pagina_hr, x_ini + 3.2, y_ini + 3.3, est_hr, sz=7.6)
+
+            if tag_der:
+                w_tag = _medir_ancho_texto_pdf(tag_der, fontname="hebo", fontsize=6.9) + 5.0
+                _dibujar_celda_pdf(pagina_hr, x_ini + 13.5, y_ini, x_fin - w_tag, y_ini + alto_celda_hr, item_hr["documento"], fontsize=7.2, fontname=fn_nom, color=col_nom, align=0, pad_x=0)
+                _dibujar_celda_pdf(pagina_hr, x_fin - w_tag, y_ini, x_fin - 3.0, y_ini + alto_celda_hr, tag_der, fontsize=6.9, fontname="hebo", color=col_tag, align=2, pad_x=0)
+            else:
+                _dibujar_celda_pdf(pagina_hr, x_ini + 13.5, y_ini, x_fin - 3.0, y_ini + alto_celda_hr, item_hr["documento"], fontsize=7.3, fontname=fn_nom, color=col_nom, align=0, pad_x=0)
+
+        for idx_fp in range(n_filas_p):
+            p = _asegurar_espacio(alto_celda_hr + 1.0)
+            yl = estado_pag["y"]
+            _pintar_item_hoja_ruta(p, x_c1, yl, col_w_p, col_izq[idx_fp])
+            if idx_fp < len(col_der):
+                _pintar_item_hoja_ruta(p, x_c2, yl, col_w_p, col_der[idx_fp])
+            estado_pag["y"] = yl + alto_celda_hr + 0.6
+
+        estado_pag["y"] += 5.5
 
     tot_pags = len(doc)
     for idx_pg in range(tot_pags):
@@ -10801,10 +10992,10 @@ def render_panel_mi_progreso_e_informe_pdf(especialidad, catalogo_tests):
     cob_str = f"{res_p['completados_total']}/{res_p['disponibles_total']} ({str(res_p['cobertura_pct']).replace('.', ',')}%)"
     t_str = formatear_duracion(res_p["tiempo_total_seg"]) if res_p["tiempo_total_seg"] > 0 else "0m"
 
-    titulo_exp = f"📈 Mi Progreso e Informe Personalizado (PDF)  —  ✅ {cob_str} completados · Media: {med_str}"
+    titulo_exp = f"📈 Mi Progreso e Informe Personalizado (PDF)  —  ✅ {cob_str} completados · Media actual: {med_str}"
     with st.expander(titulo_exp, expanded=False):
         st.markdown(
-            f"<div style='display:grid; grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); gap:8px; margin-bottom:10px;'>"
+            f"<div style='display:grid; grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); gap:8px; margin-bottom:8px;'>"
             f"<div style='background:#EFF6FF; border:1px solid #93C5FD; border-radius:8px; padding:8px 10px; text-align:center;'>"
             f"<div style='font-size:11px; font-weight:700; color:#1E3A8A !important;'>COBERTURA ({especialidad})</div>"
             f"<div style='font-size:17px; font-weight:800; color:#0F172A !important;'>{cob_str}</div></div>"
@@ -10812,11 +11003,17 @@ def render_panel_mi_progreso_e_informe_pdf(especialidad, catalogo_tests):
             f"<div style='font-size:11px; font-weight:700; color:#166534 !important;'>INTENTOS FINALIZADOS</div>"
             f"<div style='font-size:17px; font-weight:800; color:#0F172A !important;'>{res_p['intentos_total']}</div></div>"
             f"<div style='background:#FEFCE8; border:1px solid #FDE047; border-radius:8px; padding:8px 10px; text-align:center;'>"
-            f"<div style='font-size:11px; font-weight:700; color:#854D0E !important;'>NOTA MEDIA GLOBAL</div>"
+            f"<div style='font-size:11px; font-weight:700; color:#854D0E !important;'>MEDIA ACTUAL (ÚLT. NOTA)</div>"
             f"<div style='font-size:17px; font-weight:800; color:#0F172A !important;'>{med_str}</div></div>"
             f"<div style='background:#F8FAFC; border:1px solid #CBD5E1; border-radius:8px; padding:8px 10px; text-align:center;'>"
             f"<div style='font-size:11px; font-weight:700; color:#334155 !important;'>TIEMPO ACUMULADO</div>"
             f"<div style='font-size:17px; font-weight:800; color:#0F172A !important;'>{t_str}</div></div>"
+            f"</div>"
+            f"<div style='font-size:11.5px; color:#475569 !important; margin-bottom:10px; text-align:center;'>"
+            f"Leyenda de insignias: "
+            f"<span style='background:#DCFCE7; color:#166534 !important; border:1px solid #86EFAC; padding:1px 6px; border-radius:999px; font-weight:700;'>✅ Superado a la 1.ª</span> &nbsp;"
+            f"<span style='background:#DBEAFE; color:#1E40AF !important; border:1px solid #60A5FA; padding:1px 6px; border-radius:999px; font-weight:700;'>🔵 ✓ Superado en 2.º+ intento</span> &nbsp;"
+            f"<span style='background:#FEF3C7; color:#92400E !important; border:1px solid #F59E0B; padding:1px 6px; border-radius:999px; font-weight:700;'>⚠️ A reforzar (última suspensa)</span>"
             f"</div>",
             unsafe_allow_html=True
         )
@@ -11603,7 +11800,7 @@ if not st.session_state.questions:
                     st.info(
                         f"👤 **{nom_final_adm}** (`{email_sel_adm}`) · "
                         f"Cobertura en **{esp_informe_adm}**: **{res_adm_al['completados_total']}/{res_adm_al['disponibles_total']}** ({res_adm_al['cobertura_pct']}%) · "
-                        f"Intentos: **{res_adm_al['intentos_total']}** · Media global: **{med_adm_txt}**"
+                        f"Intentos: **{res_adm_al['intentos_total']}** · Media actual (últ. nota): **{med_adm_txt}**"
                     )
                     pdf_adm_al = generar_pdf_progreso_alumno(
                         ficha_prog_adm,
