@@ -10354,11 +10354,77 @@ def _sanitizar_pdf_winansi(texto):
         s = s.replace(k_r, v_r)
     return s.encode("cp1252", errors="ignore").decode("cp1252")
 
+def _medir_ancho_texto_pdf(texto, fontname="helv", fontsize=8.0):
+    t = _sanitizar_pdf_winansi(texto)
+    if not t:
+        return 0.0
+    try:
+        if hasattr(fitz, "get_text_length"):
+            return float(fitz.get_text_length(t, fontname=fontname, fontsize=fontsize))
+    except Exception:
+        pass
+    try:
+        if hasattr(fitz, "Font"):
+            return float(fitz.Font(fontname).text_length(t, fontsize=fontsize))
+    except Exception:
+        pass
+    es_bold = (fontname == "hebo")
+    unidades = 0.0
+    for ch in t:
+        if ch in " ilI.,;:!|'()[]`":
+            unidades += 0.30 if es_bold else 0.28
+        elif ch in "tfjr1-":
+            unidades += 0.36 if es_bold else 0.33
+        elif ch in "MW@%":
+            unidades += 0.90 if es_bold else 0.86
+        elif ch.isupper():
+            unidades += 0.70 if es_bold else 0.67
+        else:
+            unidades += 0.57 if es_bold else 0.54
+    return unidades * float(fontsize)
+
+def _ajustar_texto_ancho_pdf(texto, max_pts, fontname="helv", fontsize=8.0):
+    t = _sanitizar_pdf_winansi(texto).strip()
+    if not t:
+        return ""
+    if _medir_ancho_texto_pdf(t, fontname=fontname, fontsize=fontsize) <= max_pts:
+        return t
+    elipsis = "..."
+    if _medir_ancho_texto_pdf(elipsis, fontname=fontname, fontsize=fontsize) >= max_pts:
+        return ""
+    lo, hi = 0, len(t)
+    mejor = elipsis
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        cand = t[:mid].rstrip() + elipsis
+        if _medir_ancho_texto_pdf(cand, fontname=fontname, fontsize=fontsize) <= max_pts:
+            mejor = cand
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return mejor
+
 def _truncar_texto_pdf(texto, max_chars):
     t = _sanitizar_pdf_winansi(texto).strip()
     if len(t) <= max_chars:
         return t
     return t[:max(1, max_chars - 3)].rstrip() + "..."
+
+def _dibujar_celda_pdf(pagina, x1, y1, x2, y2, texto, fontsize=8.0, fontname="helv", color=(0.06, 0.09, 0.16), align=0, pad_x=4.0):
+    """Dibuja texto alineado dentro de [x1, y1, x2, y2] mediante page.insert_text directo para garantizar visibilidad en cualquier altura de fila."""
+    ancho_disp = max(4.0, float(x2 - x1) - 2.0 * float(pad_x))
+    txt_fin = _ajustar_texto_ancho_pdf(texto, ancho_disp, fontname=fontname, fontsize=fontsize)
+    if not txt_fin:
+        return
+    w_txt = _medir_ancho_texto_pdf(txt_fin, fontname=fontname, fontsize=fontsize)
+    if align == 1:
+        x_pos = float(x1) + max(float(pad_x), ((float(x2 - x1) - w_txt) / 2.0))
+    elif align == 2:
+        x_pos = max(float(x1) + float(pad_x), float(x2) - float(pad_x) - w_txt)
+    else:
+        x_pos = float(x1) + float(pad_x)
+    y_base = float(y1) + (float(y2 - y1) / 2.0) + float(fontsize) * 0.34
+    pagina.insert_text((x_pos, y_base), txt_fin, fontsize=fontsize, fontname=fontname, color=color)
 
 def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialidad, email_alumno="", nombre_alumno=""):
     res = calcular_resumen_completo_progreso(progreso_data, especialidad, catalogo_especialidad)
@@ -10382,6 +10448,23 @@ def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialid
     C_AMBER_BG = (1.0, 0.984, 0.922)    # #FFFBEB
     C_WHITE = (1.0, 1.0, 1.0)
 
+    etiquetas_cortas_cat = {
+        "ESPECIFICO": "Esp.",
+        "GENERAL": "Gral.",
+        "EXAMENES": "Exam.",
+        "SUPUESTOS": "Sup.",
+        "DESARROLLO": "Des.",
+        "SIMULACRO": "Sim.",
+    }
+    etiquetas_tabla_cat = {
+        "ESPECIFICO": "Específico",
+        "GENERAL": "General",
+        "EXAMENES": "Exámenes",
+        "SUPUESTOS": "Supuestos",
+        "DESARROLLO": "Desarrollo",
+        "SIMULACRO": "Simulacro",
+    }
+
     estado_pag = {"page": None, "y": 34}
     ahora_es = datetime.now(ZoneInfo("Europe/Madrid")).strftime("%d/%m/%Y %H:%M")
     nom_mostrar = _sanitizar_pdf_winansi(nombre_alumno or progreso_data.get("nombre") or "").strip()
@@ -10402,14 +10485,14 @@ def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialid
                     x_tit = M_L + 126
                 except Exception:
                     x_tit = M_L
-            p.insert_text((x_tit, 33), _sanitizar_pdf_winansi("INFORME PERSONALIZADO DE PROGRESO"), fontsize=14.5, fontname="hebo", color=C_WHITE)
-            p.insert_text((x_tit, 51), _sanitizar_pdf_winansi(f"Especialidad: {esp_titulo}"), fontsize=9.8, fontname="helv", color=(0.86, 0.92, 1.0))
-            p.insert_text((x_tit, 66), _sanitizar_pdf_winansi(f"Plataforma de Preparación Oposiciona (oposiciona.es)  |  Emisión: {ahora_es}"), fontsize=8.5, fontname="helv", color=(0.78, 0.87, 1.0))
+            _dibujar_celda_pdf(p, x_tit, 16, M_R, 38, "INFORME PERSONALIZADO DE PROGRESO", fontsize=14.2, fontname="hebo", color=C_WHITE, align=0, pad_x=0)
+            _dibujar_celda_pdf(p, x_tit, 38, M_R, 54, f"Especialidad: {esp_titulo}", fontsize=9.6, fontname="helv", color=(0.86, 0.92, 1.0), align=0, pad_x=0)
+            _dibujar_celda_pdf(p, x_tit, 54, M_R, 70, f"Plataforma de Preparación Oposiciona (oposiciona.es)  |  Emisión: {ahora_es}", fontsize=8.4, fontname="helv", color=(0.78, 0.87, 1.0), align=0, pad_x=0)
             estado_pag["y"] = 96
         else:
             p.draw_rect(fitz.Rect(0, 0, W, 32), color=None, fill=C_NAVY)
-            p.insert_text((M_L, 20), _sanitizar_pdf_winansi(f"OPOSICIONA - Informe de Progreso del Alumno  |  {esp_titulo}"), fontsize=8.8, fontname="hebo", color=C_WHITE)
-            p.insert_text((M_R - 115, 20), _sanitizar_pdf_winansi(f"Emisión: {ahora_es}"), fontsize=8.2, fontname="helv", color=(0.85, 0.91, 1.0))
+            _dibujar_celda_pdf(p, M_L, 0, M_R - 132, 32, f"OPOSICIONA  |  Informe de Progreso — {esp_titulo}", fontsize=8.3, fontname="hebo", color=C_WHITE, align=0, pad_x=0)
+            _dibujar_celda_pdf(p, M_R - 130, 0, M_R, 32, f"Emisión: {ahora_es}", fontsize=8.0, fontname="helv", color=(0.85, 0.91, 1.0), align=2, pad_x=0)
             estado_pag["y"] = 48
         return p
 
@@ -10423,26 +10506,32 @@ def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialid
         y = estado_pag["y"] + 4
         p.draw_rect(fitz.Rect(M_L, y, M_R, y + 21), color=C_BLUE_BD, fill=C_BLUE_BG, width=0.8)
         p.draw_rect(fitz.Rect(M_L, y, M_L + 4.5, y + 21), color=None, fill=C_NAVY)
-        p.insert_text((M_L + 11, y + 14.5), _sanitizar_pdf_winansi(f"{num_str}. {titulo_str}"), fontsize=10.5, fontname="hebo", color=C_NAVY)
+        _dibujar_celda_pdf(p, M_L + 11, y, M_R - 6, y + 21, f"{num_str}. {titulo_str}", fontsize=10.3, fontname="hebo", color=C_NAVY, align=0, pad_x=0)
         estado_pag["y"] = y + 28
 
+    # --- PÁGINA 1: PORTADA Y FICHA DEL ALUMNO ---
     p = _nueva_pagina(es_portada=True)
     y = estado_pag["y"]
 
     p.draw_rect(fitz.Rect(M_L, y, M_R, y + 40), color=C_BORDER, fill=C_ZEBRA, width=0.8)
     alumno_linea = f"{nom_mostrar} ({em_mostrar})" if (nom_mostrar and em_mostrar and nom_mostrar.lower() != em_mostrar.lower()) else (nom_mostrar or em_mostrar or "Alumno Oposiciona")
-    p.insert_text((M_L + 10, y + 16), _sanitizar_pdf_winansi("Alumno/a:"), fontsize=9.2, fontname="hebo", color=C_MUTED)
-    p.insert_text((M_L + 62, y + 16), _truncar_texto_pdf(alumno_linea, 78), fontsize=9.5, fontname="hebo", color=C_DARK)
+    _dibujar_celda_pdf(p, M_L + 10, y + 3, M_L + 62, y + 21, "Alumno/a:", fontsize=9.1, fontname="hebo", color=C_MUTED, align=0, pad_x=0)
+    _dibujar_celda_pdf(p, M_L + 62, y + 3, M_R - 10, y + 21, alumno_linea, fontsize=9.4, fontname="hebo", color=C_DARK, align=0, pad_x=0)
 
     pct_cob = res["cobertura_pct"]
-    p.insert_text((M_L + 10, y + 31), _sanitizar_pdf_winansi(f"Avance sobre el catálogo activo: {res['completados_total']} de {res['disponibles_total']} documentos entrenados ({pct_cob:.1f}%)".replace(".", ",")), fontsize=8.6, fontname="helv", color=C_MUTED)
     bar_x1, bar_x2 = M_R - 165, M_R - 12
-    p.draw_rect(fitz.Rect(bar_x1, y + 22, bar_x2, y + 32), color=C_BORDER, fill=C_WHITE, width=0.7)
+    _dibujar_celda_pdf(
+        p, M_L + 10, y + 20, bar_x1 - 8, y + 37,
+        f"Avance sobre el catálogo activo: {res['completados_total']} de {res['disponibles_total']} documentos entrenados ({pct_cob:.1f}%)".replace(".", ","),
+        fontsize=8.5, fontname="helv", color=C_MUTED, align=0, pad_x=0
+    )
+    p.draw_rect(fitz.Rect(bar_x1, y + 23, bar_x2, y + 33), color=C_BORDER, fill=C_WHITE, width=0.7)
     fill_w = max(0.0, min(1.0, pct_cob / 100.0)) * (bar_x2 - bar_x1)
     if fill_w > 0.5:
-        p.draw_rect(fitz.Rect(bar_x1, y + 22, bar_x1 + fill_w, y + 32), color=None, fill=C_BLUE)
+        p.draw_rect(fitz.Rect(bar_x1, y + 23, bar_x1 + fill_w, y + 33), color=None, fill=C_BLUE)
     estado_pag["y"] = y + 48
 
+    # 4 Tarjetas KPI
     y = estado_pag["y"]
     gap_k = 8
     w_kpi = (ANCHO - 3 * gap_k) / 4.0
@@ -10456,27 +10545,28 @@ def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialid
     ]
     for idx_k, (k_tit, k_val, k_sub) in enumerate(kpis):
         kx = M_L + idx_k * (w_kpi + gap_k)
-        p.draw_rect(fitz.Rect(kx, y, kx + w_kpi, y + 52), color=C_BLUE_BD, fill=C_WHITE, width=0.9)
+        p.draw_rect(fitz.Rect(kx, y, kx + w_kpi, y + 54), color=C_BLUE_BD, fill=C_WHITE, width=0.9)
         p.draw_rect(fitz.Rect(kx, y, kx + w_kpi, y + 4), color=None, fill=C_NAVY if idx_k != 2 else C_BLUE)
-        p.insert_textbox(fitz.Rect(kx + 4, y + 7, kx + w_kpi - 4, y + 19), _sanitizar_pdf_winansi(k_tit), fontsize=7.3, fontname="hebo", color=C_MUTED, align=1)
-        p.insert_textbox(fitz.Rect(kx + 4, y + 19, kx + w_kpi - 4, y + 38), _sanitizar_pdf_winansi(k_val), fontsize=12.0, fontname="hebo", color=C_NAVY, align=1)
-        p.insert_textbox(fitz.Rect(kx + 4, y + 38, kx + w_kpi - 4, y + 50), _sanitizar_pdf_winansi(k_sub), fontsize=7.2, fontname="helv", color=C_MUTED, align=1)
-    estado_pag["y"] = y + 60
+        _dibujar_celda_pdf(p, kx, y + 5, kx + w_kpi, y + 18, k_tit, fontsize=7.2, fontname="hebo", color=C_MUTED, align=1, pad_x=4)
+        _dibujar_celda_pdf(p, kx, y + 18, kx + w_kpi, y + 39, k_val, fontsize=12.0, fontname="hebo", color=C_NAVY, align=1, pad_x=4)
+        _dibujar_celda_pdf(p, kx, y + 39, kx + w_kpi, y + 52, k_sub, fontsize=7.2, fontname="helv", color=C_MUTED, align=1, pad_x=4)
+    estado_pag["y"] = y + 62
 
+    # --- SECCIÓN 1: RESUMEN GLOBAL POR CATEGORÍAS ---
     _titulo_seccion("1", "RESUMEN GLOBAL POR CATEGORÍAS")
     p = _asegurar_espacio(24)
     y = estado_pag["y"]
     cols_cat = [
-        ("Categoría", M_L, M_L + 150, 0),
-        ("Completados / Disp.", M_L + 150, M_L + 268, 1),
-        ("Cobertura", M_L + 268, M_L + 345, 1),
-        ("Intentos", M_L + 345, M_L + 415, 1),
-        ("Nota Media", M_L + 415, M_R, 1),
+        ("Categoría", M_L, M_L + 195, 0),
+        ("Completados / Disp.", M_L + 195, M_L + 307, 1),
+        ("Cobertura", M_L + 307, M_L + 385, 1),
+        ("Intentos", M_L + 385, M_L + 450, 1),
+        ("Nota Media", M_L + 450, M_R, 1),
     ]
-    p.draw_rect(fitz.Rect(M_L, y, M_R, y + 19), color=C_NAVY, fill=C_NAVY)
+    p.draw_rect(fitz.Rect(M_L, y, M_R, y + 20), color=C_NAVY, fill=C_NAVY)
     for c_lbl, cx1, cx2, c_al in cols_cat:
-        p.insert_textbox(fitz.Rect(cx1 + 5, y + 4, cx2 - 5, y + 17), _sanitizar_pdf_winansi(c_lbl), fontsize=8.3, fontname="hebo", color=C_WHITE, align=c_al)
-    estado_pag["y"] = y + 19
+        _dibujar_celda_pdf(p, cx1, y, cx2, y + 20, c_lbl, fontsize=8.2, fontname="hebo", color=C_WHITE, align=c_al, pad_x=6)
+    estado_pag["y"] = y + 20
 
     nombres_bonitos_cat = {
         "ESPECIFICO": "Temario Específico (Test)",
@@ -10504,9 +10594,9 @@ def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialid
         p = _asegurar_espacio(19)
         y = estado_pag["y"]
         bg_r = C_WHITE if idx_rc % 2 == 0 else C_ZEBRA
-        p.draw_rect(fitz.Rect(M_L, y, M_R, y + 18), color=C_BORDER, fill=bg_r, width=0.5)
-        med_c_txt = _fmt_nota_es(rc["nota_media"], rc["escala"], con_sufijo=True) if rc["nota_media"] is not None else "-"
-        cob_c_txt = ("-" if rc["categoria"] == "SIMULACRO" else f"{rc['cobertura_pct']:.1f}%".replace(".", ","))
+        p.draw_rect(fitz.Rect(M_L, y, M_R, y + 18.5), color=C_BORDER, fill=bg_r, width=0.5)
+        med_c_txt = _fmt_nota_es(rc["nota_media"], rc["escala"], con_sufijo=True) if rc["nota_media"] is not None else "—"
+        cob_c_txt = ("—" if rc["categoria"] == "SIMULACRO" else f"{rc['cobertura_pct']:.1f}%".replace(".", ","))
         comp_c_txt = (f"{rc['completados']} modalidad(es)" if rc["categoria"] == "SIMULACRO" else f"{rc['completados']} / {rc['disponibles']}")
         vals_rc = [
             nombres_bonitos_cat.get(rc["categoria"], rc["categoria"]),
@@ -10521,71 +10611,78 @@ def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialid
             if idx_col == 4 and rc["nota_media"] is not None:
                 umbral_c = 25.0 if rc["escala"] == 50 else 5.0
                 col_txt = C_GREEN if rc["nota_media"] >= umbral_c else C_AMBER
-            p.insert_textbox(fitz.Rect(cx1 + 5, y + 3.5, cx2 - 5, y + 16.5), _sanitizar_pdf_winansi(vals_rc[idx_col]), fontsize=8.3, fontname=fn_c, color=col_txt, align=c_al)
-        estado_pag["y"] = y + 18
+            _dibujar_celda_pdf(p, cx1, y, cx2, y + 18.5, vals_rc[idx_col], fontsize=8.2, fontname=fn_c, color=col_txt, align=c_al, pad_x=6)
+        estado_pag["y"] = y + 18.5
     estado_pag["y"] += 8
 
+    # --- SECCIÓN 2: SEMÁFORO DE PRIORIDADES DE ESTUDIO ---
     _titulo_seccion("2", "SEMÁFORO DE PRIORIDADES DE ESTUDIO")
     a_ref = res["a_reforzar"]
     cons = res["consolidados"]
     n_filas_sem = max(1, max(len(a_ref), len(cons)))
-    alto_sem = 24 + n_filas_sem * 14 + 8
+    alto_sem = 24 + n_filas_sem * 14.5 + 8
     p = _asegurar_espacio(alto_sem)
     y = estado_pag["y"]
     mitad_w = (ANCHO - 10) / 2.0
 
-    p.draw_rect(fitz.Rect(M_L, y, M_L + mitad_w, y + alto_sem), color=(0.96, 0.62, 0.04), fill=C_AMBER_BG, width=0.9)
-    p.insert_text((M_L + 8, y + 14), _sanitizar_pdf_winansi("[!] PRIORITARIOS A REFORZAR / REPASAR"), fontsize=8.5, fontname="hebo", color=C_AMBER)
+    x_izq_1, x_izq_2 = M_L, M_L + mitad_w
+    p.draw_rect(fitz.Rect(x_izq_1, y, x_izq_2, y + alto_sem), color=(0.96, 0.62, 0.04), fill=C_AMBER_BG, width=0.9)
+    p.draw_rect(fitz.Rect(x_izq_1, y, x_izq_2, y + 20), color=(0.96, 0.62, 0.04), fill=(0.996, 0.953, 0.780), width=0.6)
+    _dibujar_celda_pdf(p, x_izq_1 + 6, y, x_izq_2 - 6, y + 20, "PRIORITARIOS A REFORZAR / REPASAR", fontsize=8.2, fontname="hebo", color=C_AMBER, align=0, pad_x=2)
     if not a_ref:
         msg_ref = "Sin temas con media baja actualmente." if res["realizados_detalle"] else "Completa tus primeros tests para ver recomendaciones."
-        p.insert_text((M_L + 8, y + 31), _sanitizar_pdf_winansi(msg_ref), fontsize=8.0, fontname="heit", color=C_MUTED)
+        _dibujar_celda_pdf(p, x_izq_1 + 6, y + 23, x_izq_2 - 6, y + 39, msg_ref, fontsize=7.8, fontname="heit", color=C_MUTED, align=0, pad_x=2)
     else:
         for i_r, it_r in enumerate(a_ref):
-            yr = y + 28 + i_r * 14
+            yr = y + 22 + i_r * 14.5
             med_r = _fmt_nota_es(it_r["nota_media"], it_r["escala"], con_sufijo=True)
-            lin_r = f"- [{it_r['categoria'][:4]}] {_truncar_texto_pdf(it_r['documento'], 31)} ({med_r})"
-            p.insert_text((M_L + 8, yr), _sanitizar_pdf_winansi(lin_r), fontsize=7.7, fontname="helv", color=C_DARK)
+            et_c = etiquetas_cortas_cat.get(it_r["categoria"], it_r["categoria"][:4])
+            _dibujar_celda_pdf(p, x_izq_1 + 6, yr, x_izq_2 - 50, yr + 14, f"- [{et_c}] {it_r['documento']}", fontsize=7.6, fontname="helv", color=C_DARK, align=0, pad_x=2)
+            _dibujar_celda_pdf(p, x_izq_2 - 50, yr, x_izq_2 - 6, yr + 14, med_r, fontsize=7.6, fontname="hebo", color=C_AMBER, align=2, pad_x=2)
 
-    x_der = M_L + mitad_w + 10
-    p.draw_rect(fitz.Rect(x_der, y, M_R, y + alto_sem), color=(0.13, 0.77, 0.37), fill=C_GREEN_BG, width=0.9)
-    p.insert_text((x_der + 8, y + 14), _sanitizar_pdf_winansi("[OK] TEMAS MÁS CONSOLIDADOS"), fontsize=8.5, fontname="hebo", color=C_GREEN)
+    x_der_1, x_der_2 = M_L + mitad_w + 10, M_R
+    p.draw_rect(fitz.Rect(x_der_1, y, x_der_2, y + alto_sem), color=(0.13, 0.77, 0.37), fill=C_GREEN_BG, width=0.9)
+    p.draw_rect(fitz.Rect(x_der_1, y, x_der_2, y + 20), color=(0.13, 0.77, 0.37), fill=(0.863, 0.988, 0.906), width=0.6)
+    _dibujar_celda_pdf(p, x_der_1 + 6, y, x_der_2 - 6, y + 20, "TEMAS MÁS CONSOLIDADOS", fontsize=8.2, fontname="hebo", color=C_GREEN, align=0, pad_x=2)
     if not cons:
         msg_con = "Supera el 6,50 de media para consolidar temas." if res["realizados_detalle"] else "Aún no hay temas consolidados registrados."
-        p.insert_text((x_der + 8, y + 31), _sanitizar_pdf_winansi(msg_con), fontsize=8.0, fontname="heit", color=C_MUTED)
+        _dibujar_celda_pdf(p, x_der_1 + 6, y + 23, x_der_2 - 6, y + 39, msg_con, fontsize=7.8, fontname="heit", color=C_MUTED, align=0, pad_x=2)
     else:
         for i_c, it_c in enumerate(cons):
-            yc = y + 28 + i_c * 14
+            yc = y + 22 + i_c * 14.5
             med_c = _fmt_nota_es(it_c["nota_media"], it_c["escala"], con_sufijo=True)
-            lin_c = f"- [{it_c['categoria'][:4]}] {_truncar_texto_pdf(it_c['documento'], 31)} ({med_c})"
-            p.insert_text((x_der + 8, yc), _sanitizar_pdf_winansi(lin_c), fontsize=7.7, fontname="helv", color=C_DARK)
+            et_c = etiquetas_cortas_cat.get(it_c["categoria"], it_c["categoria"][:4])
+            _dibujar_celda_pdf(p, x_der_1 + 6, yc, x_der_2 - 50, yc + 14, f"- [{et_c}] {it_c['documento']}", fontsize=7.6, fontname="helv", color=C_DARK, align=0, pad_x=2)
+            _dibujar_celda_pdf(p, x_der_2 - 50, yc, x_der_2 - 6, yc + 14, med_c, fontsize=7.6, fontname="hebo", color=C_GREEN, align=2, pad_x=2)
 
     estado_pag["y"] = y + alto_sem + 8
 
+    # --- SECCIÓN 3: DETALLE HISTÓRICO POR TEMA, SUPUESTO Y EPÍGRAFE ---
     _titulo_seccion("3", "DETALLE HISTÓRICO POR TEMA, SUPUESTO Y EPÍGRAFE")
     todos_realizados = list(res["realizados_detalle"]) + list(res["simulacros_detalle"])
     if not todos_realizados:
         p = _asegurar_espacio(26)
-        p.insert_text((M_L + 6, estado_pag["y"] + 13), _sanitizar_pdf_winansi("Todavía no figuran pruebas finalizadas con calificación en esta especialidad."), fontsize=8.8, fontname="heit", color=C_MUTED)
+        _dibujar_celda_pdf(p, M_L + 4, estado_pag["y"] + 2, M_R - 4, estado_pag["y"] + 20, "Todavía no figuran pruebas finalizadas con calificación en esta especialidad.", fontsize=8.6, fontname="heit", color=C_MUTED, align=0, pad_x=2)
         estado_pag["y"] += 24
     else:
         cols_det = [
-            ("Bloque", M_L, M_L + 62, 0),
-            ("Documento / Tema", M_L + 62, M_L + 305, 0),
-            ("Int.", M_L + 305, M_L + 338, 1),
-            ("Media", M_L + 338, M_L + 392, 1),
-            ("Mejor", M_L + 392, M_L + 444, 1),
-            ("Última", M_L + 444, M_L + 496, 1),
-            ("Fecha", M_L + 496, M_R, 1),
+            ("Bloque", M_L, M_L + 56, 0),
+            ("Documento / Tema", M_L + 56, M_L + 293, 0),
+            ("Int.", M_L + 293, M_L + 321, 1),
+            ("Media", M_L + 321, M_L + 370, 1),
+            ("Mejor", M_L + 370, M_L + 419, 1),
+            ("Última", M_L + 419, M_L + 468, 1),
+            ("Fecha", M_L + 468, M_R, 1),
         ]
 
         def _pintar_cabecera_tabla_det(pagina_t):
             yt = estado_pag["y"]
-            pagina_t.draw_rect(fitz.Rect(M_L, yt, M_R, yt + 18), color=C_NAVY, fill=C_NAVY)
+            pagina_t.draw_rect(fitz.Rect(M_L, yt, M_R, yt + 19), color=C_NAVY, fill=C_NAVY)
             for c_lbl, cx1, cx2, c_al in cols_det:
-                pagina_t.insert_textbox(fitz.Rect(cx1 + 3, yt + 3.5, cx2 - 3, yt + 16.5), _sanitizar_pdf_winansi(c_lbl), fontsize=7.8, fontname="hebo", color=C_WHITE, align=c_al)
-            estado_pag["y"] = yt + 18
+                _dibujar_celda_pdf(pagina_t, cx1, yt, cx2, yt + 19, c_lbl, fontsize=7.9, fontname="hebo", color=C_WHITE, align=c_al, pad_x=2.5)
+            estado_pag["y"] = yt + 19
 
-        p = _asegurar_espacio(38)
+        p = _asegurar_espacio(40)
         _pintar_cabecera_tabla_det(p)
 
         for idx_d, rd in enumerate(todos_realizados):
@@ -10595,7 +10692,7 @@ def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialid
             p = estado_pag["page"]
             y = estado_pag["y"]
             bg_d = C_WHITE if idx_d % 2 == 0 else C_ZEBRA
-            p.draw_rect(fitz.Rect(M_L, y, M_R, y + 17), color=C_BORDER, fill=bg_d, width=0.45)
+            p.draw_rect(fitz.Rect(M_L, y, M_R, y + 17.5), color=C_BORDER, fill=bg_d, width=0.45)
 
             esc_d = rd["escala"]
             nom_d = rd["documento"]
@@ -10603,28 +10700,28 @@ def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialid
                 nom_d = f"{nom_d} ({rd['epigrafes_practicados']} epígr.)"
 
             vals_d = [
-                rd["categoria"][:10],
-                _truncar_texto_pdf(nom_d, 47),
+                etiquetas_tabla_cat.get(rd["categoria"], rd["categoria"][:10]),
+                nom_d,
                 str(rd["intentos"]),
                 _fmt_nota_es(rd["nota_media"], esc_d, con_sufijo=(esc_d == 50)),
                 _fmt_nota_es(rd["mejor_nota"], esc_d, con_sufijo=(esc_d == 50)),
                 _fmt_nota_es(rd["ultima_nota"], esc_d, con_sufijo=(esc_d == 50)),
-                _truncar_texto_pdf(rd["ultima_fecha"] or "-", 10)
+                str(rd["ultima_fecha"] or "—")
             ]
             for idx_c, (_, cx1, cx2, c_al) in enumerate(cols_det):
                 fn_d = "hebo" if idx_c == 3 else "helv"
-                col_d = (C_GREEN if rd["aprobado"] else C_AMBER) if idx_c == 3 else C_DARK
-                p.insert_textbox(fitz.Rect(cx1 + 3, y + 3, cx2 - 3, y + 15.5), _sanitizar_pdf_winansi(vals_d[idx_c]), fontsize=7.5, fontname=fn_d, color=col_d, align=c_al)
-            estado_pag["y"] = y + 17
+                col_d = (C_GREEN if rd["aprobado"] else C_AMBER) if idx_c == 3 else (C_MUTED if idx_c == 0 else C_DARK)
+                _dibujar_celda_pdf(p, cx1, y, cx2, y + 17.5, vals_d[idx_c], fontsize=7.6, fontname=fn_d, color=col_d, align=c_al, pad_x=2.5)
+            estado_pag["y"] = y + 17.5
 
             for ep_sub in (rd.get("items_detalle") or []):
-                if (estado_pag["y"] + 15) > Y_MAX:
+                if (estado_pag["y"] + 15.5) > Y_MAX:
                     p = _nueva_pagina(es_portada=False)
                     _pintar_cabecera_tabla_det(p)
                 p = estado_pag["page"]
                 ys = estado_pag["y"]
-                p.draw_rect(fitz.Rect(M_L, ys, M_R, ys + 14.5), color=C_BORDER, fill=(0.95, 0.97, 1.0), width=0.35)
-                ep_nom = _truncar_texto_pdf("   > " + str(ep_sub.get("test", "")), 49)
+                p.draw_rect(fitz.Rect(M_L, ys, M_R, ys + 15.0), color=C_BORDER, fill=(0.95, 0.97, 1.0), width=0.35)
+                ep_nom = "> " + str(ep_sub.get("test", ""))
                 med_ep_v = float(ep_sub.get("nota_media", 0.0))
                 vals_ep = [
                     "  Epígrafe",
@@ -10633,51 +10730,59 @@ def generar_pdf_progreso_alumno(progreso_data, especialidad, catalogo_especialid
                     _fmt_nota_es(med_ep_v, 50, True),
                     _fmt_nota_es(ep_sub.get("mejor_nota", med_ep_v), 50, True),
                     _fmt_nota_es(ep_sub.get("ultima_nota", med_ep_v), 50, True),
-                    _truncar_texto_pdf(ep_sub.get("ultima_fecha", "-"), 10)
+                    str(ep_sub.get("ultima_fecha") or "—")
                 ]
                 for idx_c, (_, cx1, cx2, c_al) in enumerate(cols_det):
+                    fn_ep = "hebo" if idx_c == 3 else "helv"
                     col_ep = (C_GREEN if med_ep_v >= 25.0 else C_AMBER) if idx_c == 3 else C_MUTED
-                    p.insert_textbox(fitz.Rect(cx1 + 3, ys + 2, cx2 - 3, ys + 13.5), _sanitizar_pdf_winansi(vals_ep[idx_c]), fontsize=7.0, fontname="helv", color=col_ep, align=c_al)
-                estado_pag["y"] = ys + 14.5
+                    _dibujar_celda_pdf(p, cx1, ys, cx2, ys + 15.0, vals_ep[idx_c], fontsize=7.1, fontname=fn_ep, color=col_ep, align=c_al, pad_x=2.5)
+                estado_pag["y"] = ys + 15.0
 
     estado_pag["y"] += 8
 
+    # --- SECCIÓN 4: HOJA DE RUTA — CONTENIDOS PENDIENTES DE ESTRENAR ---
     _titulo_seccion("4", "HOJA DE RUTA — CONTENIDOS PENDIENTES DE ESTRENAR")
     pend_map = res["pendientes_por_categoria"]
     total_pend = sum(len(v) for v in pend_map.values())
     if total_pend == 0:
         p = _asegurar_espacio(24)
-        p.insert_text((M_L + 6, estado_pag["y"] + 14), _sanitizar_pdf_winansi("[OK] ¡Enhorabuena! Has completado al menos una vez todos los documentos disponibles en tu modalidad."), fontsize=9.0, fontname="hebo", color=C_GREEN)
+        _dibujar_celda_pdf(p, M_L + 4, estado_pag["y"] + 2, M_R - 4, estado_pag["y"] + 20, "¡Enhorabuena! Has completado al menos una vez todos los documentos disponibles en tu modalidad.", fontsize=8.8, fontname="hebo", color=C_GREEN, align=0, pad_x=2)
         estado_pag["y"] += 22
     else:
         for cat_p, lista_pend in pend_map.items():
             if not lista_pend:
                 continue
-            p = _asegurar_espacio(28)
+            p = _asegurar_espacio(30)
             yp = estado_pag["y"]
             nom_cat_p = nombres_bonitos_cat.get(cat_p, cat_p)
-            p.insert_text((M_L + 4, yp + 12), _sanitizar_pdf_winansi(f"{nom_cat_p} ({len(lista_pend)} pendientes):"), fontsize=8.6, fontname="hebo", color=C_NAVY)
+            _dibujar_celda_pdf(p, M_L + 2, yp, M_R, yp + 16, f"{nom_cat_p} ({len(lista_pend)} pendientes):", fontsize=8.6, fontname="hebo", color=C_NAVY, align=0, pad_x=2)
             estado_pag["y"] = yp + 17
 
-            pares = [lista_pend[i:i + 2] for i in range(0, len(lista_pend), 2)]
-            col_w_p = (ANCHO - 12) / 2.0
-            for par in pares:
+            n_filas_p = (len(lista_pend) + 1) // 2
+            col_izq = lista_pend[:n_filas_p]
+            col_der = lista_pend[n_filas_p:]
+            col_w_p = (ANCHO - 14) / 2.0
+            x_c1 = M_L + 4
+            x_c2 = M_L + 4 + col_w_p + 10
+
+            for idx_fp in range(n_filas_p):
                 p = _asegurar_espacio(14)
                 yl = estado_pag["y"]
-                txt_izq = f"[  ] {_truncar_texto_pdf(par[0], 48)}"
-                p.insert_text((M_L + 6, yl + 10), _sanitizar_pdf_winansi(txt_izq), fontsize=7.5, fontname="helv", color=C_DARK)
-                if len(par) > 1:
-                    txt_der = f"[  ] {_truncar_texto_pdf(par[1], 48)}"
-                    p.insert_text((M_L + 12 + col_w_p, yl + 10), _sanitizar_pdf_winansi(txt_der), fontsize=7.5, fontname="helv", color=C_DARK)
-                estado_pag["y"] = yl + 13
+                p.draw_rect(fitz.Rect(x_c1, yl + 3.2, x_c1 + 6.6, yl + 9.8), color=C_MUTED, fill=C_WHITE, width=0.7)
+                _dibujar_celda_pdf(p, x_c1 + 10, yl, x_c1 + col_w_p, yl + 13, col_izq[idx_fp], fontsize=7.5, fontname="helv", color=C_DARK, align=0, pad_x=0)
+
+                if idx_fp < len(col_der):
+                    p.draw_rect(fitz.Rect(x_c2, yl + 3.2, x_c2 + 6.6, yl + 9.8), color=C_MUTED, fill=C_WHITE, width=0.7)
+                    _dibujar_celda_pdf(p, x_c2 + 10, yl, M_R, yl + 13, col_der[idx_fp], fontsize=7.5, fontname="helv", color=C_DARK, align=0, pad_x=0)
+                estado_pag["y"] = yl + 13.2
             estado_pag["y"] += 5
 
     tot_pags = len(doc)
     for idx_pg in range(tot_pags):
         pg = doc[idx_pg]
         pg.draw_line((M_L, 810), (M_R, 810), color=C_BORDER, width=0.6)
-        pg.insert_text((M_L, 823), _sanitizar_pdf_winansi("Oposiciona - Preparación de Oposiciones de Seguridad Social (https://oposiciona.es)"), fontsize=7.6, fontname="helv", color=C_MUTED)
-        pg.insert_textbox(fitz.Rect(M_R - 110, 813, M_R, 828), _sanitizar_pdf_winansi(f"Página {idx_pg + 1} de {tot_pags}"), fontsize=7.6, fontname="hebo", color=C_MUTED, align=2)
+        _dibujar_celda_pdf(pg, M_L, 812, M_R - 105, 828, "Oposiciona - Preparación de Oposiciones de Seguridad Social (https://oposiciona.es)", fontsize=7.6, fontname="helv", color=C_MUTED, align=0, pad_x=0)
+        _dibujar_celda_pdf(pg, M_R - 100, 812, M_R, 828, f"Página {idx_pg + 1} de {tot_pags}", fontsize=7.6, fontname="hebo", color=C_MUTED, align=2, pad_x=0)
 
     pdf_bytes = doc.tobytes()
     doc.close()
