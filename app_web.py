@@ -57,8 +57,6 @@ def _descifrar_backup_sesion(token_str):
         return json.loads(zlib.decompress(raw).decode("utf-8"))
     raw_legacy = zlib.decompress(base64.urlsafe_b64decode(token_str.encode("ascii")))
     return json.loads(raw_legacy.decode("utf-8"))
-
-USUARIOS_ADMIN = ["ponentes@oposiciona.es", "ponentes@oposicona.es"]
 USUARIOS_AUTORIZADOS = {
     "ACCESO TOTAL": [
         "ponentes@oposiciona.es", "ponentes@oposicona.es", "gonzalogonzaleztejedor@gmail.com",
@@ -81,10 +79,12 @@ USUARIOS_AUTORIZADOS = {
         "monetcacerescc@gmail.com", "maariiamaji@gmail.com", "micastroespejo@gmail.com",
         "aisacarrerapexe@gmail.com", "maria.concal@gmail.com", "mariachinchurreta@gmail.com",
         "hfdiaz99@gmail.com", "ireneizquierdo22@gmail.com", "manuelsan240902@gmail.com",
-        "pablorpgestion@gmail.com"
+        "pablorpgestion@gmail.com", "mariavictoriaivar@gmail.com"
     ],
     "INVITADO": ["invitado@oposiciona.es", "invitado"]
 }
+USUARIOS_ADMIN = ["ponentes@oposiciona.es", "ponentes@oposicona.es"]
+
 PASSWORD_ADMIN, PASSWORD_ACCESO, PASSWORD_INVITADO = "Gonz4loN4cho23", "plaza2026", "oposiciona"
 
 for k, v in [
