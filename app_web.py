@@ -459,8 +459,28 @@ div[data-testid="stVerticalBlock"]:has(.cargar-test-container) button:hover {
     background-color: #1b5e20 !important;
     border-color: #1b5e20 !important;
 }
+html, body {
+    touch-action: manipulation !important;
+}
 div[role="radiogroup"] label {
     margin-bottom: 12px !important;
+    position: relative !important;
+    touch-action: manipulation !important;
+    cursor: pointer !important;
+}
+div[role="radiogroup"] label input[type="radio"],
+[data-testid="stCheckbox"] label input[type="checkbox"] {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    opacity: 0 !important;
+    z-index: 10 !important;
+    margin: 0 !important;
+    cursor: pointer !important;
+    pointer-events: auto !important;
+    touch-action: manipulation !important;
 }
 div[role="radiogroup"] label, div[role="radiogroup"] label p, div[role="radiogroup"] label div, div[role="radiogroup"] label span {
     font-size: 17px !important;
@@ -503,7 +523,12 @@ try {{
         var parentDoc = pw.document;
         pw.__oposiciona_es_admin = {"true" if _es_sesion_admin else "false"};
 
-        if (!parentDoc.getElementById("escudo-oposiciona")) {{
+        var oldShield = parentDoc.getElementById("escudo-oposiciona");
+        if (oldShield) {{
+            try {{ oldShield.remove(); }} catch(eOld) {{}}
+        }}
+
+        if (!parentDoc.getElementById("escudo-oposiciona-v5")) {{
             try {{
                 parentDoc.documentElement.setAttribute("translate", "no");
                 if (!parentDoc.querySelector('meta[name="google"][content="notranslate"]')) {{
@@ -514,7 +539,7 @@ try {{
                 }}
             }} catch(eMeta) {{}}
             var script = parentDoc.createElement("script");
-            script.id = "escudo-oposiciona";
+            script.id = "escudo-oposiciona-v5";
             script.innerHTML = `
                 (function() {{
                     function syncCheckboxClasses() {{
@@ -7252,13 +7277,20 @@ def activar_proteccion_antirecortes_alumno():
                 if (ov) ov.style.display = 'none';
             };
 
+            var esPantallaTactil = function() {
+                return /iphone|ipad|ipod|android|mobile|tablet/i.test(pw.navigator.userAgent || '')
+                    || !!(pw.navigator.maxTouchPoints && pw.navigator.maxTouchPoints > 0)
+                    || ('ontouchstart' in pw)
+                    || !!(pw.matchMedia && pw.matchMedia('(pointer: coarse)').matches);
+            };
+
             if (pw.__oposiciona_focus_timer) clearInterval(pw.__oposiciona_focus_timer);
             pw.__oposiciona_focus_timer = setInterval(function() {
                 if (pw.__oposiciona_blur_disabled) return;
-                var tieneFoco = pd.hasFocus();
-                var esMovil = /iphone|ipad|ipod|android|mobile/i.test(pw.navigator.userAgent || '') || (pw.navigator.maxTouchPoints && pw.navigator.maxTouchPoints > 1);
+                var tactil = esPantallaTactil();
+                var tieneFoco = tactil ? true : pd.hasFocus();
                 var devToolsAbierto = false;
-                if (!esMovil && pw.outerWidth > 0 && pw.innerWidth > 0) {
+                if (!tactil && pw.outerWidth > 0 && pw.innerWidth > 0) {
                     var diffW = pw.outerWidth - pw.innerWidth;
                     var diffH = pw.outerHeight - pw.innerHeight;
                     if (diffW > 240 || diffH > 260) {
@@ -7276,6 +7308,7 @@ def activar_proteccion_antirecortes_alumno():
                 pw.__oposiciona_blur_listeners_ready = true;
 
                 pw.addEventListener('blur', function() {
+                    if (esPantallaTactil() && !pd.hidden) return;
                     pw.oposicionaAplicarBlur();
                 });
 
@@ -9484,6 +9517,39 @@ def handle_option_toggle(idx_q, opt_idx):
         st.session_state.checked = False
         sincronizar_progreso_navegador()
 
+def handle_option_button_click(idx_q, opt_idx):
+    q = st.session_state.questions[idx_q]
+    opts = q.get("options", [])
+    if opt_idx < 0 or opt_idx >= len(opts):
+        return
+
+    opt_elegida = opts[opt_idx]
+    seleccion_actual = st.session_state.stats.get(idx_q, {}).get("selected")
+
+    if seleccion_actual != opt_elegida:
+        save_answer(opt_elegida)
+        if "metralleta" in st.session_state.modo_avance.lower():
+            limpiar_estados_reportes_error()
+            if idx_q < len(st.session_state.questions) - 1:
+                st.session_state.current_index += 1
+                st.session_state.checked = False
+                st.session_state.do_scroll = True
+            else:
+                st.session_state.update(
+                    finished=True,
+                    fase_deliberacion_tribunal=True,
+                    animacion_fin_mostrada=False,
+                    celebracion_mostrada=False,
+                    do_scroll=True
+                )
+    else:
+        if idx_q in st.session_state.stats:
+            st.session_state.stats[idx_q]['selected'] = None
+            if st.session_state.stats[idx_q].get('attempts', 0) > 0:
+                st.session_state.stats[idx_q]['attempts'] -= 1
+        st.session_state.checked = False
+        sincronizar_progreso_navegador()
+
 def handle_radio_change():
     idx = st.session_state.current_index
     selected = st.session_state.get(f"radio_{idx}")
@@ -9693,7 +9759,7 @@ def auditar_extraccion_test_real(pdf_bytes, max_options=4):
 
 def _limpiar_estados_checkbox_opciones():
     for k in list(st.session_state.keys()):
-        if k.startswith("opt_chk_"):
+        if k.startswith(("opt_chk_", "opo_opt_btn_")):
             del st.session_state[k]
 
 def procesar_preguntas(raw_qs, barajar=True):
@@ -12182,83 +12248,145 @@ elif not st.session_state.finished:
     html, body, .stApp, .main, [data-testid='stAppViewContainer'] { background-color: #FFFDE7 !important; background-image: none !important; color: #1E293B !important; }
     .block-container, [data-testid='stMainBlockContainer'], div[data-testid='stVerticalBlock'] { background-color: transparent !important; background: transparent !important; }
 
-    [data-testid="stCheckbox"] {
-        margin-bottom: 6px !important;
-        touch-action: manipulation !important;
-    }
-    [data-testid="stCheckbox"] label {
+    /* Opciones de respuesta como botones nativos con círculo tipo radio (compatibles con tablets en Vista de ordenador y sin depender de :has) */
+    .block-container div.stButton > button,
+    .block-container div.stButton > button[kind="secondary"],
+    .block-container div.stButton > button[kind="primary"] {
         display: flex !important;
+        flex-direction: row !important;
         align-items: flex-start !important;
-        cursor: pointer !important;
+        justify-content: flex-start !important;
+        text-align: left !important;
+        width: 100% !important;
+        background: transparent !important;
+        background-color: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+        outline: none !important;
+        padding: 7px 8px !important;
+        margin: 0 0 4px 0 !important;
+        min-height: 0 !important;
+        height: auto !important;
+        border-radius: 8px !important;
         touch-action: manipulation !important;
-        pointer-events: auto !important;
-        padding: 4px 6px !important;
-        border-radius: 6px !important;
-        -webkit-tap-highlight-color: rgba(29, 78, 216, 0.12) !important;
-    }
-    [data-testid="stCheckbox"] input[type="checkbox"] {
-        pointer-events: auto !important;
-        touch-action: manipulation !important;
         cursor: pointer !important;
     }
-    [data-testid="stCheckbox"] label span[data-baseweb="checkbox"],
-    [data-testid="stCheckbox"] label[data-baseweb="checkbox"] > span:first-of-type:not([data-testid]),
-    [data-testid="stCheckbox"] div[data-baseweb="checkbox"] > div:first-child {
+    .block-container div.stButton > button[kind="primary"] {
+        background-color: rgba(29, 78, 216, 0.06) !important;
+    }
+    .block-container div.stButton > button:hover,
+    .block-container div.stButton > button:focus,
+    .block-container div.stButton > button:active {
+        background-color: rgba(15, 23, 42, 0.04) !important;
+        border: none !important;
+        box-shadow: none !important;
+        outline: none !important;
+    }
+    .block-container div.stButton > button[kind="primary"]:hover,
+    .block-container div.stButton > button[kind="primary"]:focus,
+    .block-container div.stButton > button[kind="primary"]:active {
+        background-color: rgba(29, 78, 216, 0.09) !important;
+    }
+    .block-container div.stButton > button::before {
+        content: "" !important;
+        display: inline-block !important;
+        width: 21px !important;
+        height: 21px !important;
+        min-width: 21px !important;
+        min-height: 21px !important;
         border-radius: 50% !important;
-        width: 22px !important;
-        height: 22px !important;
-        min-width: 22px !important;
-        min-height: 22px !important;
         border: 2px solid #000000 !important;
-        background-color: #FFFFFF !important;
+        background: #FFFFFF !important;
+        margin-right: 12px !important;
         margin-top: 2px !important;
         box-sizing: border-box !important;
-        position: relative !important;
         flex-shrink: 0 !important;
     }
-    [data-testid="stCheckbox"] svg {
-        display: none !important;
+    .block-container div.stButton > button[kind="primary"]::before {
+        background: radial-gradient(circle at center, #000000 0px, #000000 5px, #FFFFFF 5.5px, #FFFFFF 100%) !important;
     }
-    [data-testid="stCheckbox"] label.opo-chk-checked span[data-baseweb="checkbox"]::after,
-    [data-testid="stCheckbox"] label.opo-chk-checked[data-baseweb="checkbox"] > span:first-of-type:not([data-testid])::after,
-    [data-testid="stCheckbox"] label.opo-chk-checked div[data-baseweb="checkbox"] > div:first-child::after,
-    [data-testid="stCheckbox"] input:checked + div::after,
-    [data-testid="stCheckbox"] input[aria-checked="true"] + span::after {
-        content: "" !important;
-        display: block !important;
-        width: 11px !important;
-        height: 11px !important;
-        border-radius: 50% !important;
-        background-color: #000000 !important;
-        position: absolute !important;
-        top: 50% !important;
-        left: 50% !important;
-        transform: translate(-50%, -50%) !important;
+    .block-container div.stButton > button [data-testid="stMarkdownContainer"] {
+        flex: 1 1 0% !important;
+        width: 100% !important;
+        text-align: justify !important;
     }
-    div[data-testid="stVerticalBlock"]:has(.marcador-opciones-test) [data-testid="stCheckbox"]:has(input:checked) span[data-baseweb="checkbox"]::after,
-    div[data-testid="stVerticalBlock"]:has(.marcador-opciones-test) [data-testid="stCheckbox"]:has(input:checked) label[data-baseweb="checkbox"] > span:first-of-type:not([data-testid])::after,
-    div[data-testid="stVerticalBlock"]:has(.marcador-opciones-test) [data-testid="stCheckbox"]:has(input:checked) div[data-baseweb="checkbox"] > div:first-child::after {
-        content: "" !important;
-        display: block !important;
-        width: 11px !important;
-        height: 11px !important;
-        border-radius: 50% !important;
-        background-color: #000000 !important;
-        position: absolute !important;
-        top: 50% !important;
-        left: 50% !important;
-        transform: translate(-50%, -50%) !important;
-    }
-    [data-testid="stCheckbox"] label p,
-    [data-testid="stCheckbox"] label span,
-    [data-testid="stCheckbox"] label div {
+    .block-container div.stButton > button p,
+    .block-container div.stButton > button span,
+    .block-container div.stButton > button div {
         font-size: 17px !important;
-        line-height: 1.35 !important;
+        font-weight: 400 !important;
+        line-height: 1.36 !important;
         text-align: justify !important;
         color: #000000 !important;
         -webkit-text-fill-color: #000000 !important;
         white-space: normal !important;
-        pointer-events: auto !important;
+        margin: 0 !important;
+    }
+
+    /* Restauración exacta de los botones de barra superior, navegación y reporte (dentro de st.columns / stHorizontalBlock) */
+    .block-container [data-testid="stHorizontalBlock"] div.stButton > button::before {
+        content: none !important;
+        display: none !important;
+    }
+    .block-container [data-testid="stHorizontalBlock"] div.stButton > button,
+    .block-container [data-testid="stHorizontalBlock"] div.stButton > button[kind="secondary"] {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        text-align: center !important;
+        background-color: #F1F5F9 !important;
+        color: #1E293B !important;
+        border: 1px solid #CBD5E1 !important;
+        border-radius: 8px !important;
+        min-height: 38.4px !important;
+        padding: 4px 12px !important;
+        margin: 0 !important;
+    }
+    .block-container [data-testid="stHorizontalBlock"] div.stButton > button[kind="secondary"]:hover {
+        background-color: #E2E8F0 !important;
+        border-color: #94A3B8 !important;
+    }
+    .block-container [data-testid="stHorizontalBlock"] div.stButton > button [data-testid="stMarkdownContainer"] {
+        flex: 0 1 auto !important;
+        width: auto !important;
+        text-align: center !important;
+    }
+    .block-container [data-testid="stHorizontalBlock"] div.stButton > button p,
+    .block-container [data-testid="stHorizontalBlock"] div.stButton > button span,
+    .block-container [data-testid="stHorizontalBlock"] div.stButton > button div {
+        font-size: 14.5px !important;
+        font-weight: 500 !important;
+        line-height: 1.3 !important;
+        text-align: center !important;
+        color: #1E293B !important;
+        -webkit-text-fill-color: #1E293B !important;
+    }
+    .block-container [data-testid="stHorizontalBlock"] div.stButton > button[kind="primary"] {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        text-align: center !important;
+        background-color: #1F77B4 !important;
+        color: #FFFFFF !important;
+        -webkit-text-fill-color: #FFFFFF !important;
+        border: 1px solid #155A8A !important;
+        border-radius: 8px !important;
+        min-height: 38.4px !important;
+        padding: 4px 12px !important;
+        margin: 0 !important;
+    }
+    .block-container [data-testid="stHorizontalBlock"] div.stButton > button[kind="primary"]:hover {
+        background-color: #155A8A !important;
+        border-color: #0F3F63 !important;
+    }
+    .block-container [data-testid="stHorizontalBlock"] div.stButton > button[kind="primary"] p,
+    .block-container [data-testid="stHorizontalBlock"] div.stButton > button[kind="primary"] span,
+    .block-container [data-testid="stHorizontalBlock"] div.stButton > button[kind="primary"] div {
+        color: #FFFFFF !important;
+        -webkit-text-fill-color: #FFFFFF !important;
+        font-weight: 800 !important;
+        font-size: 14.5px !important;
+        text-align: center !important;
     }
 
     .opo-supuesto-planteamiento, .opo-supuesto-planteamiento * {
@@ -12500,12 +12628,13 @@ elif not st.session_state.finished:
         with st.container():
             st.markdown("<div class='marcador-opciones-test'></div>", unsafe_allow_html=True)
             for j_opt, opt_str in enumerate(q['options']):
-                k_chk = f"opt_chk_{idx}_{j_opt}"
-                st.session_state[k_chk] = (stat.get('selected') == opt_str)
-                st.checkbox(
+                es_opc_marcada = (stat.get('selected') == opt_str)
+                st.button(
                     opt_str,
-                    key=k_chk,
-                    on_change=handle_option_toggle,
+                    key=f"opo_opt_btn_{idx}_{j_opt}",
+                    type="primary" if es_opc_marcada else "secondary",
+                    use_container_width=True,
+                    on_click=handle_option_button_click,
                     args=(idx, j_opt)
                 )
         sel_opt = stat.get("selected")
