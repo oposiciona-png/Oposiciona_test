@@ -57,6 +57,8 @@ def _descifrar_backup_sesion(token_str):
         return json.loads(zlib.decompress(raw).decode("utf-8"))
     raw_legacy = zlib.decompress(base64.urlsafe_b64decode(token_str.encode("ascii")))
     return json.loads(raw_legacy.decode("utf-8"))
+
+USUARIOS_ADMIN = ["ponentes@oposiciona.es", "ponentes@oposicona.es"]
 USUARIOS_AUTORIZADOS = {
     "ACCESO TOTAL": [
         "ponentes@oposiciona.es", "ponentes@oposicona.es", "gonzalogonzaleztejedor@gmail.com",
@@ -83,8 +85,6 @@ USUARIOS_AUTORIZADOS = {
     ],
     "INVITADO": ["invitado@oposiciona.es", "invitado"]
 }
-USUARIOS_ADMIN = ["ponentes@oposiciona.es", "ponentes@oposicona.es"]
-
 PASSWORD_ADMIN, PASSWORD_ACCESO, PASSWORD_INVITADO = "Gonz4loN4cho23", "plaza2026", "oposiciona"
 
 for k, v in [
@@ -248,7 +248,7 @@ h1, h2, h3, h4, h5, h6, p, span, label, li, summary,
     color: #1E293B !important;
     fill: #1E293B !important;
 }
-input, textarea, [data-baseweb="input"], [data-baseweb="base-input"], [data-baseweb="textarea"] {
+input:not([type="checkbox"]):not([type="radio"]), textarea, [data-baseweb="input"], [data-baseweb="base-input"], [data-baseweb="textarea"] {
     background-color: #FFFFFF !important;
     color: #000000 !important;
     -webkit-text-fill-color: #000000 !important;
@@ -504,9 +504,84 @@ try {{
         pw.__oposiciona_es_admin = {"true" if _es_sesion_admin else "false"};
 
         if (!parentDoc.getElementById("escudo-oposiciona")) {{
+            try {{
+                parentDoc.documentElement.setAttribute("translate", "no");
+                if (!parentDoc.querySelector('meta[name="google"][content="notranslate"]')) {{
+                    var metaNT = parentDoc.createElement("meta");
+                    metaNT.name = "google";
+                    metaNT.content = "notranslate";
+                    parentDoc.head.appendChild(metaNT);
+                }}
+            }} catch(eMeta) {{}}
             var script = parentDoc.createElement("script");
             script.id = "escudo-oposiciona";
             script.innerHTML = `
+                (function() {{
+                    function syncCheckboxClasses() {{
+                        try {{
+                            var labels = document.querySelectorAll('[data-testid="stCheckbox"] label');
+                            for (var i = 0; i < labels.length; i++) {{
+                                var lb = labels[i];
+                                var inp = lb.querySelector('input[type="checkbox"]');
+                                if (inp) {{
+                                    var isChk = !!(inp.checked || inp.getAttribute('aria-checked') === 'true');
+                                    if (isChk) lb.classList.add('opo-chk-checked');
+                                    else lb.classList.remove('opo-chk-checked');
+                                }}
+                            }}
+                        }} catch(err) {{}}
+                    }}
+                    var obsChk = new MutationObserver(syncCheckboxClasses);
+                    obsChk.observe(document.documentElement || document.body, {{ childList: true, subtree: true, attributes: true, attributeFilter: ['checked', 'aria-checked'] }});
+                    document.addEventListener('change', syncCheckboxClasses, true);
+                    document.addEventListener('click', function() {{ setTimeout(syncCheckboxClasses, 20); }}, true);
+
+                    var activeTouch = null;
+                    document.addEventListener('touchstart', function(e) {{
+                        try {{
+                            if (!e.touches || e.touches.length !== 1) {{ activeTouch = null; return; }}
+                            var tgt = e.target;
+                            var lb = tgt && tgt.closest ? tgt.closest('[data-testid="stCheckbox"] label') : null;
+                            if (!lb) {{ activeTouch = null; return; }}
+                            var inp = lb.querySelector('input[type="checkbox"]');
+                            if (!inp || inp.disabled) {{ activeTouch = null; return; }}
+                            var t = e.touches[0];
+                            var info = {{ lb: lb, inp: inp, x: t.clientX, y: t.clientY, ts: Date.now(), moved: false, clicked: false }};
+                            var onNativeClick = function() {{ info.clicked = true; lb.removeEventListener('click', onNativeClick, true); }};
+                            lb.addEventListener('click', onNativeClick, true);
+                            info.cleanup = function() {{ lb.removeEventListener('click', onNativeClick, true); }};
+                            activeTouch = info;
+                        }} catch(err) {{ activeTouch = null; }}
+                    }}, {{ capture: true, passive: true }});
+
+                    document.addEventListener('touchmove', function(e) {{
+                        if (!activeTouch || !e.touches || e.touches.length !== 1) return;
+                        var t = e.touches[0];
+                        if (Math.abs(t.clientX - activeTouch.x) > 18 || Math.abs(t.clientY - activeTouch.y) > 18) {{
+                            activeTouch.moved = true;
+                        }}
+                    }}, {{ capture: true, passive: true }});
+
+                    document.addEventListener('touchend', function(e) {{
+                        if (!activeTouch) return;
+                        var info = activeTouch;
+                        activeTouch = null;
+                        if (info.moved || (Date.now() - info.ts) > 750) {{
+                            if (info.cleanup) info.cleanup();
+                            return;
+                        }}
+                        setTimeout(function() {{
+                            try {{
+                                if (info.cleanup) info.cleanup();
+                                if (!info.clicked && info.inp && document.contains(info.inp)) {{
+                                    info.inp.click();
+                                    syncCheckboxClasses();
+                                }}
+                            }} catch(err) {{}}
+                        }}, 95);
+                    }}, {{ capture: true, passive: true }});
+                }})();
+
                 document.addEventListener('contextmenu', function(e) {{
                     if (window.__oposiciona_es_admin) return;
                     e.preventDefault();
@@ -7181,7 +7256,7 @@ def activar_proteccion_antirecortes_alumno():
             pw.__oposiciona_focus_timer = setInterval(function() {
                 if (pw.__oposiciona_blur_disabled) return;
                 var tieneFoco = pd.hasFocus();
-                var esMovil = /iphone|ipad|ipod|android|mobile/i.test(pw.navigator.userAgent || '');
+                var esMovil = /iphone|ipad|ipod|android|mobile/i.test(pw.navigator.userAgent || '') || (pw.navigator.maxTouchPoints && pw.navigator.maxTouchPoints > 1);
                 var devToolsAbierto = false;
                 if (!esMovil && pw.outerWidth > 0 && pw.innerWidth > 0) {
                     var diffW = pw.outerWidth - pw.innerWidth;
@@ -11267,12 +11342,22 @@ if not st.session_state.questions:
     div[data-testid="stVerticalBlock"]:has(.marcador-cat-dos-filas) [data-testid="stCheckbox"] {
         margin-bottom: 0px !important;
         padding-top: 2px !important;
+        touch-action: manipulation !important;
     }
     div[data-testid="stVerticalBlock"]:has(.marcador-cat-dos-filas) [data-testid="stCheckbox"] label {
+        display: flex !important;
         align-items: center !important;
+        cursor: pointer !important;
+        touch-action: manipulation !important;
+        pointer-events: auto !important;
+    }
+    div[data-testid="stVerticalBlock"]:has(.marcador-cat-dos-filas) [data-testid="stCheckbox"] input[type="checkbox"] {
+        pointer-events: auto !important;
+        touch-action: manipulation !important;
         cursor: pointer !important;
     }
     div[data-testid="stVerticalBlock"]:has(.marcador-cat-dos-filas) [data-testid="stCheckbox"] label span[data-baseweb="checkbox"],
+    div[data-testid="stVerticalBlock"]:has(.marcador-cat-dos-filas) [data-testid="stCheckbox"] label[data-baseweb="checkbox"] > span:first-of-type:not([data-testid]),
     div[data-testid="stVerticalBlock"]:has(.marcador-cat-dos-filas) [data-testid="stCheckbox"] div[data-baseweb="checkbox"] > div:first-child {
         border-radius: 50% !important;
         width: 18px !important;
@@ -11283,16 +11368,23 @@ if not st.session_state.questions:
         background-color: #FFFFFF !important;
         box-sizing: border-box !important;
         position: relative !important;
+        flex-shrink: 0 !important;
     }
     div[data-testid="stVerticalBlock"]:has(.marcador-cat-dos-filas) [data-testid="stCheckbox"] svg {
         display: none !important;
     }
+    div[data-testid="stVerticalBlock"]:has(.marcador-cat-dos-filas) [data-testid="stCheckbox"] label.opo-chk-checked span[data-baseweb="checkbox"],
+    div[data-testid="stVerticalBlock"]:has(.marcador-cat-dos-filas) [data-testid="stCheckbox"] label.opo-chk-checked[data-baseweb="checkbox"] > span:first-of-type:not([data-testid]),
     div[data-testid="stVerticalBlock"]:has(.marcador-cat-dos-filas) [data-testid="stCheckbox"]:has(input:checked) span[data-baseweb="checkbox"],
+    div[data-testid="stVerticalBlock"]:has(.marcador-cat-dos-filas) [data-testid="stCheckbox"]:has(input:checked) label[data-baseweb="checkbox"] > span:first-of-type:not([data-testid]),
     div[data-testid="stVerticalBlock"]:has(.marcador-cat-dos-filas) [data-testid="stCheckbox"]:has(input:checked) div[data-baseweb="checkbox"] > div:first-child {
         border-color: #1D4ED8 !important;
         background-color: #EFF6FF !important;
     }
+    div[data-testid="stVerticalBlock"]:has(.marcador-cat-dos-filas) [data-testid="stCheckbox"] label.opo-chk-checked span[data-baseweb="checkbox"]::after,
+    div[data-testid="stVerticalBlock"]:has(.marcador-cat-dos-filas) [data-testid="stCheckbox"] label.opo-chk-checked[data-baseweb="checkbox"] > span:first-of-type:not([data-testid])::after,
     div[data-testid="stVerticalBlock"]:has(.marcador-cat-dos-filas) [data-testid="stCheckbox"]:has(input:checked) span[data-baseweb="checkbox"]::after,
+    div[data-testid="stVerticalBlock"]:has(.marcador-cat-dos-filas) [data-testid="stCheckbox"]:has(input:checked) label[data-baseweb="checkbox"] > span:first-of-type:not([data-testid])::after,
     div[data-testid="stVerticalBlock"]:has(.marcador-cat-dos-filas) [data-testid="stCheckbox"]:has(input:checked) div[data-baseweb="checkbox"] > div:first-child::after {
         content: "" !important;
         display: block !important;
@@ -11311,6 +11403,7 @@ if not st.session_state.questions:
         font-weight: 600 !important;
         color: #1E293B !important;
         white-space: nowrap !important;
+        pointer-events: auto !important;
     }
 
     [data-testid="stExpanderDetails"] div.stButton > button {
@@ -12089,35 +12182,52 @@ elif not st.session_state.finished:
     html, body, .stApp, .main, [data-testid='stAppViewContainer'] { background-color: #FFFDE7 !important; background-image: none !important; color: #1E293B !important; }
     .block-container, [data-testid='stMainBlockContainer'], div[data-testid='stVerticalBlock'] { background-color: transparent !important; background: transparent !important; }
 
-    div[data-testid="stVerticalBlock"]:has(.marcador-opciones-test) [data-testid="stCheckbox"] {
+    [data-testid="stCheckbox"] {
         margin-bottom: 6px !important;
+        touch-action: manipulation !important;
     }
-    div[data-testid="stVerticalBlock"]:has(.marcador-opciones-test) [data-testid="stCheckbox"] label {
+    [data-testid="stCheckbox"] label {
+        display: flex !important;
         align-items: flex-start !important;
         cursor: pointer !important;
+        touch-action: manipulation !important;
+        pointer-events: auto !important;
+        padding: 4px 6px !important;
+        border-radius: 6px !important;
+        -webkit-tap-highlight-color: rgba(29, 78, 216, 0.12) !important;
     }
-    div[data-testid="stVerticalBlock"]:has(.marcador-opciones-test) [data-testid="stCheckbox"] label span[data-baseweb="checkbox"],
-    div[data-testid="stVerticalBlock"]:has(.marcador-opciones-test) [data-testid="stCheckbox"] div[data-baseweb="checkbox"] > div:first-child {
+    [data-testid="stCheckbox"] input[type="checkbox"] {
+        pointer-events: auto !important;
+        touch-action: manipulation !important;
+        cursor: pointer !important;
+    }
+    [data-testid="stCheckbox"] label span[data-baseweb="checkbox"],
+    [data-testid="stCheckbox"] label[data-baseweb="checkbox"] > span:first-of-type:not([data-testid]),
+    [data-testid="stCheckbox"] div[data-baseweb="checkbox"] > div:first-child {
         border-radius: 50% !important;
-        width: 20px !important;
-        height: 20px !important;
-        min-width: 20px !important;
-        min-height: 20px !important;
+        width: 22px !important;
+        height: 22px !important;
+        min-width: 22px !important;
+        min-height: 22px !important;
         border: 2px solid #000000 !important;
         background-color: #FFFFFF !important;
         margin-top: 2px !important;
         box-sizing: border-box !important;
         position: relative !important;
+        flex-shrink: 0 !important;
     }
-    div[data-testid="stVerticalBlock"]:has(.marcador-opciones-test) [data-testid="stCheckbox"] svg {
+    [data-testid="stCheckbox"] svg {
         display: none !important;
     }
-    div[data-testid="stVerticalBlock"]:has(.marcador-opciones-test) [data-testid="stCheckbox"]:has(input:checked) span[data-baseweb="checkbox"]::after,
-    div[data-testid="stVerticalBlock"]:has(.marcador-opciones-test) [data-testid="stCheckbox"]:has(input:checked) div[data-baseweb="checkbox"] > div:first-child::after {
+    [data-testid="stCheckbox"] label.opo-chk-checked span[data-baseweb="checkbox"]::after,
+    [data-testid="stCheckbox"] label.opo-chk-checked[data-baseweb="checkbox"] > span:first-of-type:not([data-testid])::after,
+    [data-testid="stCheckbox"] label.opo-chk-checked div[data-baseweb="checkbox"] > div:first-child::after,
+    [data-testid="stCheckbox"] input:checked + div::after,
+    [data-testid="stCheckbox"] input[aria-checked="true"] + span::after {
         content: "" !important;
         display: block !important;
-        width: 10px !important;
-        height: 10px !important;
+        width: 11px !important;
+        height: 11px !important;
         border-radius: 50% !important;
         background-color: #000000 !important;
         position: absolute !important;
@@ -12125,14 +12235,30 @@ elif not st.session_state.finished:
         left: 50% !important;
         transform: translate(-50%, -50%) !important;
     }
-    div[data-testid="stVerticalBlock"]:has(.marcador-opciones-test) [data-testid="stCheckbox"] label p,
-    div[data-testid="stVerticalBlock"]:has(.marcador-opciones-test) [data-testid="stCheckbox"] label span {
+    div[data-testid="stVerticalBlock"]:has(.marcador-opciones-test) [data-testid="stCheckbox"]:has(input:checked) span[data-baseweb="checkbox"]::after,
+    div[data-testid="stVerticalBlock"]:has(.marcador-opciones-test) [data-testid="stCheckbox"]:has(input:checked) label[data-baseweb="checkbox"] > span:first-of-type:not([data-testid])::after,
+    div[data-testid="stVerticalBlock"]:has(.marcador-opciones-test) [data-testid="stCheckbox"]:has(input:checked) div[data-baseweb="checkbox"] > div:first-child::after {
+        content: "" !important;
+        display: block !important;
+        width: 11px !important;
+        height: 11px !important;
+        border-radius: 50% !important;
+        background-color: #000000 !important;
+        position: absolute !important;
+        top: 50% !important;
+        left: 50% !important;
+        transform: translate(-50%, -50%) !important;
+    }
+    [data-testid="stCheckbox"] label p,
+    [data-testid="stCheckbox"] label span,
+    [data-testid="stCheckbox"] label div {
         font-size: 17px !important;
         line-height: 1.35 !important;
         text-align: justify !important;
         color: #000000 !important;
         -webkit-text-fill-color: #000000 !important;
         white-space: normal !important;
+        pointer-events: auto !important;
     }
 
     .opo-supuesto-planteamiento, .opo-supuesto-planteamiento * {
