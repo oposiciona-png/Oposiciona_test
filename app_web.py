@@ -4399,7 +4399,7 @@ def _atomizar_linea_test_fn(raw_line, is_bold):
         segmentos.append((l, is_bold))
     else:
         partes_opt = re.split(
-            r'(?:(?<=[.?!»"\)\]:])(?<!\b[A-Z]\.)\s*|\s{2,})(?=(?:#\s*)?(?:[a-d]\)\s*|[a-d][\.\-]\s+|[A-D]\)\s*)(?:(?:\.{2,}|…)\s*\S|[A-ZÁÉÍÓÚÑ¡¿"\'«\d]))|(?<=[.?!»"])(?<!\bart\.)(?<!\bArt\.)\s+(?=(?:#\s*)?[a-d]\)\s+(?:(?:\.{2,}|…)\s*\S|[a-záéíóúñ]{2,}))',
+            r'(?:(?<=[.?!»"\)\]:])(?<!\b[A-Z]\.)(?<!\.\d\.)(?<!\.\d\d\.)\s+(?!(?:[a-dA-D][\)\.\-]\s*)?(?:del|de\s+la|de\s+los|de\s+las|al)\b)|(?<=[.?!»"\)\]:])(?<!\b[A-Z]\.)(?<!\d\.)|\s{2,})(?=(?:#\s*)?(?:[a-d]\)\s*|[a-d][\.\-]\s+|[A-D]\)\s*)(?:(?:\.{2,}|…)\s*\S|[A-ZÁÉÍÓÚÑ¡¿"\'«\d]))|(?<=[.?!»"])(?<!\bart\.)(?<!\bArt\.)(?<!\.\d\.)(?<!\.\d\d\.)\s+(?=(?:#\s*)?[a-d]\)\s+(?!(?:del|de\s+la|de\s+los|de\s+las|al)\b)(?:(?:\.{2,}|…)\s*\S|[a-záéíóúñ]{2,}))',
             l
         )
         for p in partes_opt:
@@ -4557,7 +4557,8 @@ def _parse_test_fn(file_bytes, max_options=None):
                                 curr_s_txt and
                                 re.match(r'^\s*(?:[a-dA-D][\)\.\-](?:\s+|$|(?=(?:\.{2,}|…)))|(?:EXPLICACI[ÓO]N|Justificaci[óo]n\s+legal)\s*:)', st, re.IGNORECASE) and
                                 re.search(r'(?:[.?!»"\)\];:]|^[a-dA-D][\)\.\-])\s*$', curr_s_txt.strip()) and
-                                not re.search(r'\b[A-Z]\.\s*$', curr_s_txt.strip())
+                                not re.search(r'\b[A-Z]\.\s*$', curr_s_txt.strip()) and
+                                not re.search(r'(?:\d|\bart[íi]culos?|\barts?|\bapartados?|\bletras?)\.\s*$', curr_s_txt.strip(), re.IGNORECASE)
                             ):
                                 cuerpo_seg = re.sub(r'^[a-dA-D][\)\.\-]\s*', '', curr_s_txt.strip()).strip()
                                 umbral_b = 0.35 if len(cuerpo_seg) <= 5 else 0.55
@@ -4982,18 +4983,19 @@ def _parse_test_fn(file_bytes, max_options=None):
             letra_cand_opt = m_opt.group(1)[0].lower()
             cuerpo_op = m_opt.group(2).strip()
             empieza_en_minuscula = bool(re.match(r'^[a-záéíóúñ]', cuerpo_op))
-            es_cola_cita_normativa_minuscula = bool(
-                empieza_en_minuscula and
-                re.match(r'^(?:del|de\s+la|de\s+los|de\s+las|al|y\s+[a-d]\)|o\s+[a-d]\))\b', cuerpo_op, re.IGNORECASE)
+            es_cola_cita_normativa = bool(
+                (empieza_en_minuscula and re.match(r'^(?:del|de\s+la|de\s+los|de\s+las|al|y\s+[a-d]\)|o\s+[a-d]\))\b', cuerpo_op, re.IGNORECASE)) or
+                re.match(r'^(?:\d+[\.\s]*[ªº°a]|TRLGSS\b|LGSS\b|TRET\b|ET\b|LPAC\b|LRJSP\b|CE\b|CP\b|CC\b|RD\b|RDL\b|LO\b|Ley\b)', cuerpo_op)
             )
             es_continuacion_referencia_letra = False
-            if state == "QUESTION" and empieza_en_minuscula:
+            if state == "QUESTION":
                 q_acum_txt = curr_q["question_text"].rstrip()
+                termina_en_cita_art_q = bool(
+                    re.search(r'(?:\b(?:letra|apartado|ep[íi]grafe|p[áa]rrafo|ordinal|inciso|art[íi]culos?|arts?\.?)\s*[\d\.]*|\d+\.\d+\.|\bart[íi]culo\s+\d+\.|\bart\.\s*\d+\.)\s*$', q_acum_txt, re.IGNORECASE)
+                )
                 if (
-                    letra_cand_opt != "a" or
-                    es_cola_cita_normativa_minuscula or
-                    bool(re.search(r'\b(?:letra|apartado|ep[íi]grafe|p[áa]rrafo|ordinal|inciso|art[íi]culo|art\.)\s*[\d\.]*\s*$', q_acum_txt, re.IGNORECASE)) or
-                    not q_acum_txt.endswith(("?", ":", "."))
+                    termina_en_cita_art_q or
+                    (empieza_en_minuscula and (letra_cand_opt != "a" or es_cola_cita_normativa or not q_acum_txt.endswith(("?", ":", "."))))
                 ):
                     es_continuacion_referencia_letra = True
             elif state == "OPTIONS" and curr_q["options"] and not pending_empty_opts:
@@ -5001,11 +5003,12 @@ def _parse_test_fn(file_bytes, max_options=None):
                 letra_esperada_sig = chr(ord('a') + len(curr_q["options"]))
                 termina_en_ref_letra = bool(
                     re.search(r'\b(?:letra|apartado|ep[íi]grafe|p[áa]rrafo|ordinal|inciso|opci[óo]n)s?\s*$', ult_opt_cuerpo, re.IGNORECASE) or
-                    (empieza_en_minuscula and re.search(r'(?:art[íi]culo|art\.)\s*\d+(?:\.\d+)*\.?\s*$', ult_opt_cuerpo, re.IGNORECASE))
+                    re.search(r'(?:art[íi]culos?|arts?\.?)\s*\d+(?:\.\d+)*\.\s*$', ult_opt_cuerpo, re.IGNORECASE) or
+                    (es_cola_cita_normativa and re.search(r'\d+\.\s*$', ult_opt_cuerpo))
                 )
                 if (
                     termina_en_ref_letra or
-                    es_cola_cita_normativa_minuscula or
+                    es_cola_cita_normativa or
                     (empieza_en_minuscula and not ult_opt_cuerpo.endswith((".", ";", "?", "!")) and letra_cand_opt != letra_esperada_sig)
                 ):
                     es_continuacion_referencia_letra = True
@@ -5317,10 +5320,10 @@ def _atomizar_linea_supuesto_test_seguro(raw_line, is_bold):
     if not l or l in ("0", "-", "#"):
         return []
 
-    if re.match(r'^(?:#\s*)?[a-d][\)\.\-](?:\s+[a-d][\)\.\-])+\s*$', l):
-        return [(tok.strip(), is_bold) for tok in re.findall(r'[a-d][\)\.\-]', l)]
+    if re.match(r'^(?:#\s*)?[a-dA-D][\)\.\-](?:\s+[a-dA-D][\)\.\-])+\s*$', l):
+        return [(tok.strip(), is_bold) for tok in re.findall(r'[a-dA-D][\)\.\-]', l)]
 
-    m_empty_then_opt = re.match(r'^((?:#\s*)?[a-d][\)\.\-])\s+((?:#\s*)?[a-d][\)\.\-]\s*.+)$', l)
+    m_empty_then_opt = re.match(r'^((?:#\s*)?[a-dA-D][\)\.\-])\s+((?:#\s*)?[a-dA-D][\)\.\-]\s*.+)$', l)
     if m_empty_then_opt:
         res_eo = [(re.sub(r'^#\s*', '', m_empty_then_opt.group(1)).strip(), is_bold)]
         res_eo.extend(_atomizar_linea_supuesto_test_seguro(m_empty_then_opt.group(2), is_bold))
@@ -5328,7 +5331,7 @@ def _atomizar_linea_supuesto_test_seguro(raw_line, is_bold):
 
     segmentos = []
     es_inicio_enunciado = bool(
-        re.match(r'^(?:#+\s*)?(?:(?:SUPUESTO|CASO|PR[ÁA]CTICA|Pregunta|Cuesti[óo]n)\s+[Rr]?\d{1,3}\b|[Rr]?\d{1,3}\s*(?:\.\-|\-\.|\.|\-|\))\s+)', l, re.IGNORECASE)
+        re.match(r'^(?:#+\s*)?(?:(?:SUPUESTO|CASO|PR[ÁA]CTICA|Pregunta|Cuesti[óo]n)\s+[Rr]?\d{1,3}\b|[Rr]?\d{1,3}\s*(?:\.\-|\-\.|[:\.\-\)])+\s+)', l, re.IGNORECASE)
     )
 
     cola_exp = None
@@ -5345,7 +5348,7 @@ def _atomizar_linea_supuesto_test_seguro(raw_line, is_bold):
                 l = pref
 
     m_q_with_a = re.match(
-        r'^((?:#+\s*)?(?:(?:SUPUESTO|CASO|PR[ÁA]CTICA|Pregunta|Cuesti[óo]n)\s+[Rr]?\d{1,3}\s*[:\.\-\)]?|[Rr]?\d{1,3}\s*(?:\.\-|\-\.|\.|\-))\s*["«\'¿¡\(\[]*[A-ZÁÉÍÓÚÑa-záéíóúñ].*?(?:[:\?\.]))\s+([a][\)\.\-]\s*[A-ZÁÉÍÓÚÑ¡¿"\'«\d].*)$',
+        r'^((?:#+\s*)?(?:(?:SUPUESTO|CASO|PR[ÁA]CTICA|Pregunta|Cuesti[óo]n)\s+[Rr]?\d{1,3}\s*[:\.\-\)]+|[Rr]?\d{1,3}\s*(?:\.\-|\-\.|[:\.\-])+?)\s*["«\'¿¡\(\[]*[A-ZÁÉÍÓÚÑa-záéíóúñ].*?(?:[:\?\.]))\s+([aA][\)\.\-]\s*[A-ZÁÉÍÓÚÑ¡¿"\'«\d].*)$',
         l,
         flags=re.IGNORECASE
     )
@@ -5354,7 +5357,7 @@ def _atomizar_linea_supuesto_test_seguro(raw_line, is_bold):
         l = m_q_with_a.group(2).strip()
 
     partes_opt = re.split(
-        r'(?:(?<=[.?!»"\)\];:])(?<!\b[A-Z]\.)\s*|\s{2,})(?=(?:#\s*)?(?:[a-d]\)\s*|[a-d][\.\-]\s+|[A-D]\)\s*)(?:(?:\.{2,}|…)\s*\S|[A-ZÁÉÍÓÚÑ¡¿"\'«\d]))',
+        r'(?:(?<=[.?!»"\)\];:])(?<!\b[A-Z]\.)(?<!\.\d\.)(?<!\.\d\d\.)\s+(?!(?:[a-dA-D][\)\.\-]\s*)?(?:del|de\s+la|de\s+los|de\s+las|al)\b)|(?<=[.?!»"\)\];:])(?<!\b[A-Z]\.)(?<!\d\.)|\s{2,})(?=(?:#\s*)?(?:[a-d]\)\s*|[a-d][\.\-]\s+|[A-D]\)\s*)(?:(?:\.{2,}|…)\s*\S|[A-ZÁÉÍÓÚÑ¡¿"\'«\d]))',
         l
     )
     for p in partes_opt:
@@ -5432,9 +5435,10 @@ def _parse_supuestos_test_administrativos_fn(file_bytes, max_options=4):
                             sb = "bold" in (s.get("font", "") or "").lower() or bool(s.get("flags", 0) & 16)
                             if (
                                 curr_s_txt and
-                                re.match(r'^\s*(?:[a-d][\)\.\-](?:\s*|$)|(?:EXPLICACI[ÓO]N(?:\s+DETALLADA|\s+Y\s+JUSTIFICACI[ÓO]N\s+LEGAL|\s+Y\s+BASE\s+LEGAL)?|Justificaci[óo]n\s+legal)\s*:)', st_s, re.IGNORECASE) and
-                                re.search(r'(?:[.?!»"\)\];:]|^[a-d][\)\.\-])\s*$', curr_s_txt.strip()) and
-                                not re.search(r'\b[A-Z]\.\s*$', curr_s_txt.strip())
+                                re.match(r'^\s*(?:[a-dA-D][\)\.\-](?:\s*|$)|(?:EXPLICACI[ÓO]N(?:\s+DETALLADA|\s+Y\s+JUSTIFICACI[ÓO]N\s+LEGAL|\s+Y\s+BASE\s+LEGAL)?|Justificaci[óo]n\s+legal)\s*:)', st_s, re.IGNORECASE) and
+                                re.search(r'(?:[.?!»"\)\];:]|^[a-dA-D][\)\.\-])\s*$', curr_s_txt.strip()) and
+                                not re.search(r'\b[A-Z]\.\s*$', curr_s_txt.strip()) and
+                                not re.search(r'(?:\.\d|\bart[íi]culos?|\barts?|\bapartados?|\bletras?)\.\s*$', curr_s_txt.strip(), re.IGNORECASE)
                             ):
                                 cuerpo_seg = re.sub(r'^[a-dA-D][\)\.\-]\s*', '', curr_s_txt.strip()).strip()
                                 umbral_b = 0.35 if len(cuerpo_seg) <= 5 else 0.55
@@ -5485,13 +5489,13 @@ def _parse_supuestos_test_administrativos_fn(file_bytes, max_options=4):
                     for i_it, (y_i, x_i, t_i, b_i) in enumerate(items_pagina):
                         if usados[i_it]:
                             continue
-                        if re.match(r'^(?:#\s*)?[a-d][\)\.\-]\s*$', t_i):
+                        if re.match(r'^(?:#\s*)?[a-dA-D][\)\.\-]\s*$', t_i):
                             mejor_j = -1
                             menor_dy = 999.0
                             for j_it, (y_j, x_j, t_j, b_j) in enumerate(items_pagina):
                                 if i_it != j_it and not usados[j_it] and x_j > x_i - 5.0:
                                     dy = abs(y_j - y_i)
-                                    if dy <= 4.5 and dy < menor_dy and not re.match(r'^(?:#\s*)?[a-d][\)\.\-]\s*$', t_j):
+                                    if dy <= 4.5 and dy < menor_dy and not re.match(r'^(?:#\s*)?[a-dA-D][\)\.\-]\s*$', t_j):
                                         menor_dy = dy
                                         mejor_j = j_it
                             if mejor_j != -1:
@@ -5524,11 +5528,11 @@ def _parse_supuestos_test_administrativos_fn(file_bytes, max_options=4):
         s_sin_h = re.sub(r'^#+\s*', '', s_l).strip()
         if (
             len(s_sin_h) < 140 and
-            not re.match(r'^\d{1,3}[\.\-\)]\s*Supuestos?\s+pr[áa]cticos?\s*:\s*\S+', s_sin_h, re.IGNORECASE) and
+            not re.match(r'^\d{1,3}[\.\-\):\s]+Supuestos?\s+pr[áa]cticos?\s*:\s*\S+', s_sin_h, re.IGNORECASE) and
             not pat_sup_item_num.match(s_sin_h) and
             (
                 re.match(
-                    r'^(?:(?:\d+|I|II|III)[\.\-\)]\s*)?(?:SEGUNDA\s+PARTE\s*[:\-–]\s*SUPUESTOS?\s+PR[ÁA]CTICOS?.*|SUPUESTOS?\s+PR[ÁA]CTICOS?(?:\s+TEMA\s+[\w\-]+|\s+DE\s+APLICACI[ÓO]N|\s+FINAL(?:ES)?|\s*\(.*\))?\s*:?\s*$|CASOS?\s+PR[ÁA]CTICOS?(?:\s+(?:TEMA\s+)?[\w\-]+)?\s*:?\s*$|ENUNCIADO\s+DEL\s+SUPUESTO\b)',
+                    r'^(?:(?:\d+|I|II|III)[\.\-\)]\s*)?(?:SEGUNDA\s+PARTE\s*[:\-–]\s*SUPUESTOS?\s+PR[ÁA]CTICOS?.*|SUPUESTOS?\s+PR[ÁA]CTICOS?(?:\s*[:\-–\.]?\s*TEMA\s+[\w\.\-]+.*|\s+DE\s+APLICACI[ÓO]N|\s+FINAL(?:ES)?|\s*\(.*\))?\s*:?\s*$|CASOS?\s+PR[ÁA]CTICOS?(?:\s*[:\-–\.]?\s*(?:TEMA\s+)?[\w\.\-]+.*)?\s*:?\s*$|ENUNCIADO\s+DEL\s+SUPUESTO\b)',
                     s_sin_h,
                     re.IGNORECASE
                 ) or
@@ -5543,11 +5547,11 @@ def _parse_supuestos_test_administrativos_fn(file_bytes, max_options=4):
         return []
 
     pat_q_sup_test = re.compile(
-        r'^(?:#+\s*)?(?:(?:Pregunta|Cuesti[óo]n)\s+([Rr]?\d{1,3})(?!\d)\s*(?:\.\-|\-\.|:|\.|\-|\))\s*|([Rr]?\d{1,3})(?!\d)\s*(?:\.\-|\-\.|\.|\-|\))\s*)(?:\(RESERVA\)\s*)?(["«\'¿¡\(\[]*[A-ZÁÉÍÓÚÑ].*)$',
+        r'^(?:#+\s*)?(?:(?:Pregunta|Cuesti[óo]n)\s+([Rr]?\d{1,3})(?!\d)\s*(?:\.\-|\-\.|[:\.\-\)])+\s*|([Rr]?\d{1,3})(?!\d)\s*(?:\.\-|\-\.|[:\.\-\)])+\s*)(?:\(RESERVA\)\s*)?(["«\'¿¡\(\[]*[A-ZÁÉÍÓÚÑ].*)$',
         re.IGNORECASE
     )
     pat_opt_test = re.compile(r'^(?:#+\s*)?([a-d]\)\s*(?=(?:\.{2,}|…)\s*\S|[A-ZÁÉÍÓÚÑ¡¿"\'«\d])|[a-d][\.\-]\s+|[A-D]\)\s*)(.+)$')
-    pat_opt_empty = re.compile(r'^(?:#+\s*)?([a-d][\)\.\-]|[A-D]\))\s*$')
+    pat_opt_empty = re.compile(r'^(?:#+\s*)?([a-d][\.\-]|[A-D]\))\s*$')
     pat_exp_test = re.compile(
         r'^(?:#+\s*)?(?:EXPLICACI[ÓO]N(?:\s+DETALLADA|\s+Y\s+JUSTIFICACI[ÓO]N\s+LEGAL|\s+Y\s+BASE\s+LEGAL|\s+PARA\s+ESTUDIO|\s*\([^)]*\))?\s*[:\.]?\s*|Justificaci[óo]n\s+legal(?:\s+y\s+resoluci[óo]n\s+del\s+caso)?\s*[:\.]?\s*|(?:Respuesta(?:\s+correcta)?|Soluci[óo]n)\s*:\s*)(.*)$',
         re.IGNORECASE
@@ -5557,7 +5561,7 @@ def _parse_supuestos_test_administrativos_fn(file_bytes, max_options=4):
         re.IGNORECASE
     )
     pat_nuevo_sup_explicito = re.compile(
-        r'^(?:#+\s*)?(?:(?:SUPUESTO|Supuesto|CASO|Caso|PR[ÁA]CTICA|Pr[áa]ctica)(?:\s+(?:PR[ÁA]CTIC[OA]|Pr[áa]ctic[oa]))?\s+(?:N\.?\s*[º°]?\s*)?(?:[A-Z]|\d{1,2}|[IVX]{1,4})(?!\w)(?:\s*[:\.\-\)]\s*.*)?|[A-Z][\)\.\-]\s+(?:Do[ñn]a|Don|D\.|D\.ª|Dª|Dña\.|La\s+(?:empresa|mercantil|sociedad|consultor[íi]a|asesor[íi]a|entidad|cooperativa|mutua|unidad\s+familiar|administraci[óo]n)|El\s+(?:trabajador|empresario|bufete|ciudadano|causante)|Un\s+trabajador|Una\s+trabajadora|En\s+fecha|Con\s+fecha|[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s+es\s+un|\s+trabaja|\s+presta|\s+ostenta|\s+solicita|\s+\(\d+\s*a[ñn]os\))).*)$'
+        r'^(?:#+\s*)?(?:(?:SUPUESTO|Supuesto|CASO|Caso|PR[ÁA]CTICA|Pr[áa]ctica)(?:\s+(?:PR[ÁA]CTIC[OA]|Pr[áa]ctic[oa]))?\s+(?:N\.?\s*[º°]?\s*)?(?:[A-Z]|\d{1,2}|[IVX]{1,4})(?!\w)(?:\s*[:\.\-\)]\s*.*)?|[A-Z][\)\.\-]\s+(?:Do[ñn]a|Don|D\.|D\.ª|Dª|Dña\.|La\s+(?:empresa|mercantil|sociedad|consultor[íi]a|asesor[íi]a|entidad|cooperativa|mutua|unidad\s+familiar|administraci[óo]n|Direcci[óo]n)|El\s+(?:trabajador|empresario|bufete|ciudadano|causante)|Un\s+trabajador|Una\s+trabajadora|En\s+(?:fecha|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|el\s+a[ñn]o|el\s+mes|la\s+Direcci[óo]n|la\s+provincia|la\s+empresa)|Con\s+fecha|Durante\s+|[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s+es\s+un|\s+trabaja|\s+presta|\s+ostenta|\s+solicita|\s+\(\d+\s*a[ñn]os\))).*)$'
     )
 
     def _tiene_opciones_test_antes_de_otro_item(idx_item, lista_ln):
@@ -5590,10 +5594,23 @@ def _parse_supuestos_test_administrativos_fn(file_bytes, max_options=4):
             prev_pag, prev_y = pag_l, y_l
         return "\n\n".join(pars).strip()
 
+    def _es_bloque_planteamiento_valido_hasta_pregunta(idx_cur, lista_ln, min_lineas=2):
+        bloque_cand = []
+        for j in range(idx_cur, min(len(lista_ln), idx_cur + 110)):
+            sj = re.sub(r'^#+\s*', '', lista_ln[j][0]).strip()
+            if j > idx_cur and (pat_opt_test.match(sj) or pat_opt_empty.match(sj) or pat_exp_test.match(sj)):
+                if not re.match(r'^[A-Z][\)\.\-]\s+', sj):
+                    return False
+            mq = pat_q_sup_test.match(sj)
+            if mq and _tiene_opciones_test_antes_de_otro_item(j, lista_ln):
+                return len(bloque_cand) >= min_lineas
+            bloque_cand.append(sj)
+        return False
+
     def _es_nuevo_planteamiento_sup_test(idx_cur, lista_ln, estado_act, pre_actual_lineas, curr_q_obj):
         s_cur = re.sub(r'^#+\s*', '', lista_ln[idx_cur][0]).strip()
         if pat_nuevo_sup_explicito.match(s_cur) and (estado_act != "PREAMBULO" or not pre_actual_lineas):
-            if estado_act in ("QUESTION", "OPTIONS") and re.match(r'^[A-D]\)\s*', s_cur):
+            if estado_act in ("QUESTION", "OPTIONS") and re.match(r'^[A-D][\)\.\-]\s*', s_cur):
                 return False
             if pat_sup_item_num.match(s_cur) and _tiene_opciones_test_antes_de_otro_item(idx_cur, lista_ln):
                 return False
@@ -5606,8 +5623,11 @@ def _parse_supuestos_test_administrativos_fn(file_bytes, max_options=4):
         if not exp_acum.endswith((".", '."', '".', "»", ")")):
             return False
 
+        if re.match(r'^[A-Z][\)\.\-]\s+[A-ZÁÉÍÓÚÑ]', s_cur) and _es_bloque_planteamiento_valido_hasta_pregunta(idx_cur, lista_ln, min_lineas=2):
+            return True
+
         if not re.match(
-            r'^(?:La\s+(?:mercantil|empresa|sociedad|entidad|cooperativa|consultor[íi]a|asesor[íi]a|mutua|compa[ñn][íi]a|unidad\s+familiar|administraci[óo]n|explotaci[óo]n)|El\s+(?:empresario|trabajador|bufete|ciudadano|causante)|(?:Don|Do[ñn]a|D\.|D\.ª|Dª|Dña\.)\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+|[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+\s+(?:es\s+un[oa]?|trabaja|presta\s+servicios|convive|fallece|solicita|\(\d+\s*a[ñn]os\)))\b',
+            r'^(?:La\s+(?:mercantil|empresa|sociedad|entidad|cooperativa|consultor[íi]a|asesor[íi]a|mutua|compa[ñn][íi]a|unidad\s+familiar|administraci[óo]n|explotaci[óo]n|Direcci[óo]n)|El\s+(?:empresario|trabajador|bufete|ciudadano|causante)|En\s+(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|fecha|la\s+Direcci[óo]n|la\s+provincia)|Durante\s+|(?:Don|Do[ñn]a|D\.|D\.ª|Dª|Dña\.)\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+|[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s+es\s+un[oa]?|\s+trabaja|\s+presta\s+servicios|\s+convive|\s+fallece|\s+solicita|\(\d+\s*a[ñn]os\)))\b',
             s_cur
         ):
             return False
