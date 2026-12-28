@@ -4398,12 +4398,18 @@ def _atomizar_linea_test_fn(raw_line, is_bold):
     if es_linea_cita_legal:
         segmentos.append((l, is_bold))
     else:
+        l_prot = re.sub(
+            r'(\b(?:art[íi]culos?|arts?\.?|apartados?|apdos?\.?)\s*\d+(?:\.\d+)*\.)(\s*)([a-g]\))',
+            lambda m: f"{m.group(1)}{m.group(2)}__OPO_ARTLET__{m.group(3)}",
+            l,
+            flags=re.IGNORECASE
+        )
         partes_opt = re.split(
-            r'(?:(?<=[.?!»"\)\]:])(?<!\b[A-Z]\.)(?<!\.\d\.)(?<!\.\d\d\.)\s+(?!(?:[a-dA-D][\)\.\-]\s*)?(?:del|de\s+la|de\s+los|de\s+las|al)\b)|(?<=[.?!»"\)\]:])(?<!\b[A-Z]\.)(?<!\d\.)|\s{2,})(?=(?:#\s*)?(?:[a-d]\)\s*|[a-d][\.\-]\s+|[A-D]\)\s*)(?:(?:\.{2,}|…)\s*\S|[A-ZÁÉÍÓÚÑ¡¿"\'«\d]))|(?<=[.?!»"])(?<!\bart\.)(?<!\bArt\.)(?<!\.\d\.)(?<!\.\d\d\.)\s+(?=(?:#\s*)?[a-d]\)\s+(?!(?:del|de\s+la|de\s+los|de\s+las|al)\b)(?:(?:\.{2,}|…)\s*\S|[a-záéíóúñ]{2,}))',
-            l
+            r'(?:(?<=[.?!»"\)\]:])(?<!\b[A-Z]\.)\s*|\s{2,})(?=(?:#\s*)?(?:[a-d]\)\s*|[a-d][\.\-]\s+|[A-D]\)\s*)(?:(?:\.{2,}|…)\s*\S|[A-ZÁÉÍÓÚÑ¡¿"\'«\d]))|(?<=[.?!»"])(?<!\bart\.)(?<!\bArt\.)\s+(?=(?:#\s*)?[a-d]\)\s+(?:(?:\.{2,}|…)\s*\S|[a-záéíóúñ]{2,}))',
+            l_prot
         )
         for p in partes_opt:
-            ps = re.sub(r'^#\s*(?=[a-dA-D][\)\.\-])', '', p.strip())
+            ps = re.sub(r'^#\s*(?=[a-dA-D][\)\.\-])', '', p.replace('__OPO_ARTLET__', '').strip())
             if ps:
                 segmentos.append((ps, is_bold))
 
@@ -4558,7 +4564,7 @@ def _parse_test_fn(file_bytes, max_options=None):
                                 re.match(r'^\s*(?:[a-dA-D][\)\.\-](?:\s+|$|(?=(?:\.{2,}|…)))|(?:EXPLICACI[ÓO]N|Justificaci[óo]n\s+legal)\s*:)', st, re.IGNORECASE) and
                                 re.search(r'(?:[.?!»"\)\];:]|^[a-dA-D][\)\.\-])\s*$', curr_s_txt.strip()) and
                                 not re.search(r'\b[A-Z]\.\s*$', curr_s_txt.strip()) and
-                                not re.search(r'(?:\d|\bart[íi]culos?|\barts?|\bapartados?|\bletras?)\.\s*$', curr_s_txt.strip(), re.IGNORECASE)
+                                not re.search(r'\b(?:art[íi]culos?|arts?\.?|apartados?|apdos?\.?|letras?)\s*\d*(?:\.\d+)*\.\s*$', curr_s_txt.strip(), re.IGNORECASE)
                             ):
                                 cuerpo_seg = re.sub(r'^[a-dA-D][\)\.\-]\s*', '', curr_s_txt.strip()).strip()
                                 umbral_b = 0.35 if len(cuerpo_seg) <= 5 else 0.55
@@ -4983,19 +4989,28 @@ def _parse_test_fn(file_bytes, max_options=None):
             letra_cand_opt = m_opt.group(1)[0].lower()
             cuerpo_op = m_opt.group(2).strip()
             empieza_en_minuscula = bool(re.match(r'^[a-záéíóúñ]', cuerpo_op))
-            es_cola_cita_normativa = bool(
-                (empieza_en_minuscula and re.match(r'^(?:del|de\s+la|de\s+los|de\s+las|al|y\s+[a-d]\)|o\s+[a-d]\))\b', cuerpo_op, re.IGNORECASE)) or
-                re.match(r'^(?:\d+[\.\s]*[ªº°a]|TRLGSS\b|LGSS\b|TRET\b|ET\b|LPAC\b|LRJSP\b|CE\b|CP\b|CC\b|RD\b|RDL\b|LO\b|Ley\b)', cuerpo_op)
+            es_cola_cita_normativa_minuscula = bool(
+                empieza_en_minuscula and
+                re.match(r'^(?:del|de\s+la|de\s+los|de\s+las|al|y\s+[a-d]\)|o\s+[a-d]\))\b', cuerpo_op, re.IGNORECASE)
+            )
+            es_cola_tras_punto_art = bool(
+                es_cola_cita_normativa_minuscula or
+                re.match(r'^(?:\d+[\.\s]*[ªº°]|TRLGSS\b|LGSS\b|TRET\b|ET\b|LPAC\b|LRJSP\b|CE\b|CP\b|CC\b|RD\b|RDL\b|LO\b|Ley\b)', cuerpo_op)
             )
             es_continuacion_referencia_letra = False
             if state == "QUESTION":
                 q_acum_txt = curr_q["question_text"].rstrip()
                 termina_en_cita_art_q = bool(
-                    re.search(r'(?:\b(?:letra|apartado|ep[íi]grafe|p[áa]rrafo|ordinal|inciso|art[íi]culos?|arts?\.?)\s*[\d\.]*|\d+\.\d+\.|\bart[íi]culo\s+\d+\.|\bart\.\s*\d+\.)\s*$', q_acum_txt, re.IGNORECASE)
+                    es_cola_tras_punto_art and
+                    re.search(r'\b(?:art[íi]culos?|arts?\.?|apartados?|apdos?\.?)\s*\d+(?:\.\d+)*\.\s*$', q_acum_txt, re.IGNORECASE)
                 )
-                if (
-                    termina_en_cita_art_q or
-                    (empieza_en_minuscula and (letra_cand_opt != "a" or es_cola_cita_normativa or not q_acum_txt.endswith(("?", ":", "."))))
+                if termina_en_cita_art_q or (
+                    empieza_en_minuscula and (
+                        letra_cand_opt != "a" or
+                        es_cola_cita_normativa_minuscula or
+                        bool(re.search(r'\b(?:letra|apartado|ep[íi]grafe|p[áa]rrafo|ordinal|inciso|art[íi]culo|art\.)\s*[\d\.]*\s*$', q_acum_txt, re.IGNORECASE)) or
+                        not q_acum_txt.endswith(("?", ":", "."))
+                    )
                 ):
                     es_continuacion_referencia_letra = True
             elif state == "OPTIONS" and curr_q["options"] and not pending_empty_opts:
@@ -5003,12 +5018,14 @@ def _parse_test_fn(file_bytes, max_options=None):
                 letra_esperada_sig = chr(ord('a') + len(curr_q["options"]))
                 termina_en_ref_letra = bool(
                     re.search(r'\b(?:letra|apartado|ep[íi]grafe|p[áa]rrafo|ordinal|inciso|opci[óo]n)s?\s*$', ult_opt_cuerpo, re.IGNORECASE) or
-                    re.search(r'(?:art[íi]culos?|arts?\.?)\s*\d+(?:\.\d+)*\.\s*$', ult_opt_cuerpo, re.IGNORECASE) or
-                    (es_cola_cita_normativa and re.search(r'\d+\.\s*$', ult_opt_cuerpo))
+                    (
+                        (empieza_en_minuscula or es_cola_tras_punto_art) and
+                        re.search(r'\b(?:art[íi]culos?|arts?\.?|apartados?|apdos?\.?)\s*\d+(?:\.\d+)*\.?\s*$', ult_opt_cuerpo, re.IGNORECASE)
+                    )
                 )
                 if (
                     termina_en_ref_letra or
-                    es_cola_cita_normativa or
+                    es_cola_cita_normativa_minuscula or
                     (empieza_en_minuscula and not ult_opt_cuerpo.endswith((".", ";", "?", "!")) and letra_cand_opt != letra_esperada_sig)
                 ):
                     es_continuacion_referencia_letra = True
@@ -5356,12 +5373,18 @@ def _atomizar_linea_supuesto_test_seguro(raw_line, is_bold):
         segmentos.append((m_q_with_a.group(1).strip(), False))
         l = m_q_with_a.group(2).strip()
 
+    l_prot = re.sub(
+        r'(\b(?:art[íi]culos?|arts?\.?|apartados?|apdos?\.?)\s*\d+(?:\.\d+)*\.)(\s*)([a-g]\))',
+        lambda m: f"{m.group(1)}{m.group(2)}__OPO_ARTLET__{m.group(3)}",
+        l,
+        flags=re.IGNORECASE
+    )
     partes_opt = re.split(
-        r'(?:(?<=[.?!»"\)\];:])(?<!\b[A-Z]\.)(?<!\.\d\.)(?<!\.\d\d\.)\s+(?!(?:[a-dA-D][\)\.\-]\s*)?(?:del|de\s+la|de\s+los|de\s+las|al)\b)|(?<=[.?!»"\)\];:])(?<!\b[A-Z]\.)(?<!\d\.)|\s{2,})(?=(?:#\s*)?(?:[a-d]\)\s*|[a-d][\.\-]\s+|[A-D]\)\s*)(?:(?:\.{2,}|…)\s*\S|[A-ZÁÉÍÓÚÑ¡¿"\'«\d]))',
-        l
+        r'(?:(?<=[.?!»"\)\];:])(?<!\b[A-Z]\.)\s*|\s{2,})(?=(?:#\s*)?(?:[a-d]\)\s*|[a-d][\.\-]\s+|[A-D]\)\s*)(?:(?:\.{2,}|…)\s*\S|[A-ZÁÉÍÓÚÑ¡¿"\'«\d]))',
+        l_prot
     )
     for p in partes_opt:
-        ps = re.sub(r'^#\s*(?=[a-dA-D][\)\.\-])', '', p.strip())
+        ps = re.sub(r'^#\s*(?=[a-dA-D][\)\.\-])', '', p.replace('__OPO_ARTLET__', '').strip())
         if ps:
             segmentos.append((ps, is_bold))
 
@@ -5438,7 +5461,7 @@ def _parse_supuestos_test_administrativos_fn(file_bytes, max_options=4):
                                 re.match(r'^\s*(?:[a-dA-D][\)\.\-](?:\s*|$)|(?:EXPLICACI[ÓO]N(?:\s+DETALLADA|\s+Y\s+JUSTIFICACI[ÓO]N\s+LEGAL|\s+Y\s+BASE\s+LEGAL)?|Justificaci[óo]n\s+legal)\s*:)', st_s, re.IGNORECASE) and
                                 re.search(r'(?:[.?!»"\)\];:]|^[a-dA-D][\)\.\-])\s*$', curr_s_txt.strip()) and
                                 not re.search(r'\b[A-Z]\.\s*$', curr_s_txt.strip()) and
-                                not re.search(r'(?:\.\d|\bart[íi]culos?|\barts?|\bapartados?|\bletras?)\.\s*$', curr_s_txt.strip(), re.IGNORECASE)
+                                not re.search(r'\b(?:art[íi]culos?|arts?\.?|apartados?|apdos?\.?|letras?)\s*\d*(?:\.\d+)*\.\s*$', curr_s_txt.strip(), re.IGNORECASE)
                             ):
                                 cuerpo_seg = re.sub(r'^[a-dA-D][\)\.\-]\s*', '', curr_s_txt.strip()).strip()
                                 umbral_b = 0.35 if len(cuerpo_seg) <= 5 else 0.55
