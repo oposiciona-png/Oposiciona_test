@@ -2522,6 +2522,7 @@ if not st.session_state.autenticado:
 
 # === SECCIÓN 2: CATÁLOGO DE TESTS Y PERMISOS POR ROL ===
 NUEVOS_HOY = [
+    "TEMA_70 - vía ejecutiva vv2",
     "TEMA 07 Acción Protectora",
     "TEMA 23 FUNCIOAMIENTO ELECTRONICO SECTOR PÚBLICO",
     "TEMA 7 Acción protectora",
@@ -2706,6 +2707,7 @@ TESTS_DISPONIBLES = {
             "Tema_67_COTIZACIÓN": "https://drive.google.com/uc?export=download&id=1OMBY6r2T1zUJjeSHkYMyKxMeOA9ZbS8f",
             "TEMA_68_GESTIÓN RECAUDATORIA": "https://drive.google.com/uc?export=download&id=1hSs73f4MXMjgmD8ZjlFh66f7qGD26xJ6",
             "Tema_69_LA RECAUDACIÓN EN PERÍODO VOLUNTARIOl": "https://drive.google.com/uc?export=download&id=13evfib4M2au48PUyTnPfqbUrXMAizIVh",
+            "TEMA_70 - vía ejecutiva vv2": "https://drive.google.com/uc?export=download&id=1mcTBMsSOZWcCmbXWhBaB9LWxka01OMN5",
             "Tema_73_Regimenes_Integrados_Sistema_Especial_Agrario_y_Empleados_de_Hogar": "https://drive.google.com/uc?export=download&id=1geoGjR6csLIc78aJeU13zQTdt7DPZuYb",
             "Tema_74_Regimen_Especial_Trabajadores_Autonomos_RETA-v2": "https://drive.google.com/uc?export=download&id=1hx4PKcE0NALdBWdvQi1OxqgBzuC4eqFf",
             "Tema_75_Mineria_del_Carbon_Seguro_Escolar_y_Regimenes_Externos": "https://drive.google.com/uc?export=download&id=1RSXfx-Jzri8G0D42JobMx9tVe3DWhQG1",
