@@ -11232,6 +11232,22 @@ def render_panel_mi_progreso_e_informe_pdf(especialidad, catalogo_tests):
 sincronizar_progreso_navegador()
 activar_proteccion_antirecortes_alumno()
 
+def _formatear_parrafos_compactos_html(texto_raw):
+    import html as _h_mod
+    t = (texto_raw or "").strip()
+    if not t:
+        return ""
+    partes = [p.strip() for p in re.split(r'\n\s*\n', t) if p.strip()]
+    if not partes:
+        return ""
+    bloques = []
+    n_p = len(partes)
+    for idx_p, p_txt in enumerate(partes):
+        mb = "0px" if idx_p == n_p - 1 else "5px"
+        p_esc = _h_mod.escape(p_txt).replace("\n", "<br>")
+        bloques.append(f"<div style='margin:0 0 {mb} 0;'>{p_esc}</div>")
+    return "".join(bloques)
+
 def render_dictado_voz_tiempo_real(idx_pregunta):
     """
     Renderiza un control de dictado por voz en tiempo real (Web Speech API es-ES)
@@ -12306,8 +12322,8 @@ elif not st.session_state.finished:
         border: none !important;
         box-shadow: none !important;
         outline: none !important;
-        padding: 7px 8px !important;
-        margin: 0 0 4px 0 !important;
+        padding: 4px 8px !important;
+        margin: 0 !important;
         min-height: 0 !important;
         height: auto !important;
         border-radius: 8px !important;
@@ -12361,9 +12377,9 @@ elif not st.session_state.finished:
     .block-container div.stButton > button p,
     .block-container div.stButton > button span,
     .block-container div.stButton > button div {
-        font-size: 17px !important;
+        font-size: 16.5px !important;
         font-weight: 400 !important;
-        line-height: 1.36 !important;
+        line-height: 1.32 !important;
         justify-content: flex-start !important;
         text-align: justify !important;
         text-align-last: left !important;
@@ -12449,11 +12465,22 @@ elif not st.session_state.finished:
         text-align-last: center !important;
     }
 
+    div[data-testid="stVerticalBlock"]:has(> div [class*="marcador-opciones-test"]),
+    div[data-testid="stVerticalBlock"]:has(.marcador-opciones-test) {
+        gap: 3px !important;
+        margin-bottom: 8px !important;
+    }
+    div[data-testid="stElementContainer"]:has(.marcador-opciones-test),
+    div.element-container:has(.marcador-opciones-test) {
+        display: none !important;
+        margin: 0 !important;
+        height: 0 !important;
+    }
     .opo-supuesto-planteamiento, .opo-supuesto-planteamiento * {
         font-family: inherit !important;
-        font-size: 16px !important;
+        font-size: 15.5px !important;
         font-weight: 700 !important;
-        line-height: 1.5 !important;
+        line-height: 1.36 !important;
         color: #0F172A !important;
         -webkit-text-fill-color: #0F172A !important;
         text-align: justify !important;
@@ -12462,14 +12489,14 @@ elif not st.session_state.finished:
         background-color: #EAECEF !important;
         border: 1px solid #CBD5E1 !important;
         border-radius: 6px !important;
-        padding: 14px 18px !important;
-        margin-bottom: 12px !important;
+        padding: 11px 15px !important;
+        margin-bottom: 8px !important;
     }
     .opo-supuesto-pregunta, .opo-supuesto-pregunta * {
         font-family: inherit !important;
         font-size: 16px !important;
         font-weight: 700 !important;
-        line-height: 1.5 !important;
+        line-height: 1.36 !important;
         color: #0F172A !important;
         -webkit-text-fill-color: #0F172A !important;
         text-align: justify !important;
@@ -12478,8 +12505,8 @@ elif not st.session_state.finished:
         background-color: transparent !important;
         border: 1.5px solid #64748B !important;
         border-radius: 6px !important;
-        padding: 11px 16px !important;
-        margin-bottom: 14px !important;
+        padding: 9px 14px !important;
+        margin-bottom: 8px !important;
     }
     </style>""", unsafe_allow_html=True)
 
@@ -12627,23 +12654,23 @@ elif not st.session_state.finished:
                 pre_sup_txt, q_sup_txt = _separar_planteamiento_y_pregunta_individual(bloques_q_cache, header_opcional=hdr_c)
 
         if pre_sup_txt:
-            pre_sup_esc = html.escape(pre_sup_txt).replace("\n\n", "<br><br>").replace("\n", "<br>")
+            pre_sup_esc = _formatear_parrafos_compactos_html(pre_sup_txt)
             st.markdown(
                 f"<div class='opo-supuesto-planteamiento'>{pre_sup_esc}</div>",
                 unsafe_allow_html=True
             )
 
         if q_sup_txt:
-            q_sup_esc = html.escape(q_sup_txt).replace("\n\n", "<br><br>").replace("\n", "<br>")
+            q_sup_esc = _formatear_parrafos_compactos_html(q_sup_txt)
             st.markdown(
                 f"<div class='opo-supuesto-pregunta'>{q_sup_esc}</div>",
                 unsafe_allow_html=True
             )
     else:
         if q.get('preamble'):
-            preamble_html = html.escape(q['preamble'].strip()).replace("\n\n", "<br><br>").replace("\n", "<br>")
+            preamble_html = _formatear_parrafos_compactos_html(q['preamble'].strip())
             st.markdown(
-                f"<div style='background-color:#FFFFFF; border:1px solid #CBD5E1; border-left:4px solid #1F77B4; border-radius:6px; padding:12px; margin-bottom:12px; font-size:16px; font-weight:700; line-height:1.45; text-align:justify; color:#0F172A !important;'>{preamble_html}</div>",
+                f"<div style='background-color:#FFFFFF; border:1px solid #CBD5E1; border-left:4px solid #1F77B4; border-radius:6px; padding:10px 14px; margin-bottom:8px; font-size:15.5px; font-weight:700; line-height:1.36; text-align:justify; color:#0F172A !important;'>{preamble_html}</div>",
                 unsafe_allow_html=True
             )
 
@@ -12659,7 +12686,7 @@ elif not st.session_state.finished:
                 unsafe_allow_html=True
             )
         else:
-            st.markdown(f"<p style='font-size: 18px; font-weight: 700; color: #2C3E50 !important; margin-bottom: 12px; line-height: 1.35; text-align: justify;'>{q['question_text']}</p>", unsafe_allow_html=True)
+            st.markdown(f"<p style='font-size: 18px; font-weight: 700; color: #2C3E50 !important; margin-bottom: 6px; line-height: 1.34; text-align: justify;'>{q['question_text']}</p>", unsafe_allow_html=True)
 
     if es_abierta:
         render_dictado_voz_tiempo_real(idx)
@@ -12917,9 +12944,9 @@ else:
     html, body, .stApp, .main, [data-testid='stAppViewContainer'] { background-color: #FFFFFF !important; color: #1E293B !important; }
     .opo-supuesto-planteamiento-res, .opo-supuesto-planteamiento-res * {
         font-family: inherit !important;
-        font-size: 16px !important;
+        font-size: 15.5px !important;
         font-weight: 700 !important;
-        line-height: 1.5 !important;
+        line-height: 1.36 !important;
         color: #0F172A !important;
         -webkit-text-fill-color: #0F172A !important;
         text-align: justify !important;
@@ -12928,14 +12955,14 @@ else:
         background-color: #EAECEF !important;
         border: 1px solid #CBD5E1 !important;
         border-radius: 6px !important;
-        padding: 14px 18px !important;
-        margin-bottom: 10px !important;
+        padding: 11px 15px !important;
+        margin-bottom: 8px !important;
     }
     .opo-supuesto-pregunta-res, .opo-supuesto-pregunta-res * {
         font-family: inherit !important;
         font-size: 16px !important;
         font-weight: 700 !important;
-        line-height: 1.5 !important;
+        line-height: 1.36 !important;
         color: #0F172A !important;
         -webkit-text-fill-color: #0F172A !important;
         text-align: justify !important;
@@ -12944,8 +12971,8 @@ else:
         background-color: transparent !important;
         border: 1.5px solid #64748B !important;
         border-radius: 6px !important;
-        padding: 11px 16px !important;
-        margin-bottom: 8px !important;
+        padding: 9px 14px !important;
+        margin-bottom: 6px !important;
     }
     a.opo-btn-volver-arriba {
         display: inline-flex !important;
@@ -13491,11 +13518,11 @@ else:
         ph = ""
         separador_sup_previo = ""
         if pre_actual and not es_sup_res_i:
-            ph = f"<div style='font-size:15.5px; font-weight:700; line-height:1.45; text-align:justify; color:#0F172A !important; margin-bottom: 6px;'>{html.escape(pre_actual).replace(chr(10)+chr(10), '<br><br>').replace(chr(10), '<br>')}</div>"
+            ph = f"<div style='font-size:15.5px; font-weight:700; line-height:1.36; text-align:justify; color:#0F172A !important; margin-bottom: 6px;'>{_formatear_parrafos_compactos_html(pre_actual)}</div>"
         elif pre_actual and es_sup_res_i and pre_actual != ultimo_preambulo_mostrado:
             ultimo_preambulo_mostrado = pre_actual
             contador_bloque_supuesto += 1
-            pre_html_res = html.escape(pre_actual).replace("\n\n", "<br><br>").replace("\n", "<br>")
+            pre_html_res = _formatear_parrafos_compactos_html(pre_actual)
             if contador_bloque_supuesto > 1 and total_bloques_supuestos < len(st.session_state.questions):
                 separador_sup_previo = "<hr style='margin: 22px 0px 14px 0px; border: 0; border-top: 3px solid #1E3A8A;'>"
             tit_sup_res = (
@@ -13504,7 +13531,7 @@ else:
             )
             ph = f"{tit_sup_res}<div class='opo-supuesto-planteamiento-res'>{pre_html_res}</div>"
 
-        q_txt_res_esc = html.escape(q_txt_actual).replace("\n\n", "<br><br>").replace("\n", "<br>")
+        q_txt_res_esc = _formatear_parrafos_compactos_html(q_txt_actual) if es_sup_res_i else html.escape(q_txt_actual).replace("\n\n", "<br>").replace("\n", "<br>")
         bloque_q_res_html = (
             f"<div class='opo-supuesto-pregunta-res'>{q_txt_res_esc}</div>"
             if es_sup_res_i else
