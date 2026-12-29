@@ -65,7 +65,7 @@ USUARIOS_AUTORIZADOS = {
         "ignacio.garcia.heras@gmail.com", "alvarezpugamartin@gmail.com", "claratoledo06@gmail.com",
         "blancazortega@gmail.com", "mijurista@gmail.com", "isabelmgutierrogil@gmail.com",
         "carmenvl28@gmail.com", "leticiagenerelosolana@gmail.com", "cguinaldobravo@gmail.com",
-        "alvaro20011996@gmail.com", "sion.nuba@gmail.com"
+        "alvaro20011996@gmail.com", "sion.nuba@gmail.com", "micastroespejo@gmail.com"
     ],
     "ADMTVOS": [
         "elenavegasanchez73@gmail.com", "josemurillomoreno.mail@gmail.com", "raulff1997.rfg@gmail.com",
@@ -78,7 +78,7 @@ USUARIOS_AUTORIZADOS = {
     "GESTION": [
         "vsaurod@gmail.com", "mariaquirosmonge5@gmail.com", "vanessagomeztdla@gmail.com",
         "zoemorcor@gmail.com", "julianayem@gmail.com", "miriamvazquezseoane2000@gmail.com",
-        "monetcacerescc@gmail.com", "maariiamaji@gmail.com", "micastroespejo@gmail.com",
+        "monetcacerescc@gmail.com", "maariiamaji@gmail.com",
         "aisacarrerapexe@gmail.com", "maria.concal@gmail.com", "mariachinchurreta@gmail.com",
         "hfdiaz99@gmail.com", "ireneizquierdo22@gmail.com", "manuelsan240902@gmail.com",
         "pablorpgestion@gmail.com", "mariavictoriaivar@gmail.com"
