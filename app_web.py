@@ -12465,10 +12465,12 @@ elif not st.session_state.finished:
         text-align-last: center !important;
     }
 
-    div[data-testid="stVerticalBlock"]:has(> div [class*="marcador-opciones-test"]),
-    div[data-testid="stVerticalBlock"]:has(.marcador-opciones-test) {
+    /* Contenedor exclusivo de las opciones (sin alterar el stVerticalBlock exterior de la página) */
+    div[data-testid="stVerticalBlock"]:has(.marcador-opciones-test):not(:has(div[data-testid="stVerticalBlock"] .marcador-opciones-test)) {
         gap: 3px !important;
-        margin-bottom: 8px !important;
+    }
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.marcador-opciones-test):not(:has(div[data-testid="stVerticalBlockBorderWrapper"] .marcador-opciones-test)) {
+        margin-bottom: -4px !important;
     }
     div[data-testid="stElementContainer"]:has(.marcador-opciones-test),
     div.element-container:has(.marcador-opciones-test) {
@@ -12476,6 +12478,58 @@ elif not st.session_state.finished:
         margin: 0 !important;
         height: 0 !important;
     }
+
+    /* Neutralización de márgenes negativos nativos de Markdown y espaciado idéntico al de las opciones (~16-17px visuales) */
+    [data-testid="stMarkdown"]:has(.opo-cabecera-tema-box),
+    [data-testid="stMarkdownContainer"]:has(.opo-cabecera-tema-box),
+    [data-testid="stMarkdown"]:has(.opo-enunciado-pregunta),
+    [data-testid="stMarkdownContainer"]:has(.opo-enunciado-pregunta),
+    [data-testid="stMarkdown"]:has(.opo-supuesto-planteamiento),
+    [data-testid="stMarkdownContainer"]:has(.opo-supuesto-planteamiento),
+    [data-testid="stMarkdown"]:has(.opo-supuesto-pregunta),
+    [data-testid="stMarkdownContainer"]:has(.opo-supuesto-pregunta),
+    [data-testid="stMarkdown"]:has(.opo-preambulo-box),
+    [data-testid="stMarkdownContainer"]:has(.opo-preambulo-box),
+    [data-testid="stMarkdown"]:has(.opo-epigrafe-box),
+    [data-testid="stMarkdownContainer"]:has(.opo-epigrafe-box) {
+        margin-top: 0 !important;
+        margin-bottom: 0 !important;
+    }
+    .opo-cabecera-tema-box,
+    .opo-enunciado-pregunta,
+    .opo-preambulo-box,
+    .opo-epigrafe-box {
+        margin-top: 0 !important;
+        margin-bottom: 0 !important;
+    }
+    div[data-testid="stElementContainer"]:has(.opo-cabecera-tema-box),
+    div.element-container:has(.opo-cabecera-tema-box) {
+        margin-top: -6px !important;
+        margin-bottom: -3px !important;
+    }
+    div[data-testid="stElementContainer"]:has(.opo-enunciado-pregunta),
+    div.element-container:has(.opo-enunciado-pregunta) {
+        margin-top: 0 !important;
+        margin-bottom: -8px !important;
+    }
+    div[data-testid="stElementContainer"]:has(.opo-preambulo-box),
+    div.element-container:has(.opo-preambulo-box),
+    div[data-testid="stElementContainer"]:has(.opo-supuesto-planteamiento),
+    div.element-container:has(.opo-supuesto-planteamiento) {
+        margin-top: 0 !important;
+        margin-bottom: -4px !important;
+    }
+    div[data-testid="stElementContainer"]:has(.opo-supuesto-pregunta),
+    div.element-container:has(.opo-supuesto-pregunta) {
+        margin-top: 0 !important;
+        margin-bottom: -6px !important;
+    }
+    div[data-testid="stElementContainer"]:has(.opo-epigrafe-box),
+    div.element-container:has(.opo-epigrafe-box) {
+        margin-top: 0 !important;
+        margin-bottom: -4px !important;
+    }
+
     .opo-supuesto-planteamiento, .opo-supuesto-planteamiento * {
         font-family: inherit !important;
         font-size: 15.5px !important;
@@ -12490,7 +12544,7 @@ elif not st.session_state.finished:
         border: 1px solid #CBD5E1 !important;
         border-radius: 6px !important;
         padding: 11px 15px !important;
-        margin-bottom: 8px !important;
+        margin: 0 !important;
     }
     .opo-supuesto-pregunta, .opo-supuesto-pregunta * {
         font-family: inherit !important;
@@ -12506,7 +12560,7 @@ elif not st.session_state.finished:
         border: 1.5px solid #64748B !important;
         border-radius: 6px !important;
         padding: 9px 14px !important;
-        margin-bottom: 8px !important;
+        margin: 0 !important;
     }
     </style>""", unsafe_allow_html=True)
 
@@ -12636,7 +12690,7 @@ elif not st.session_state.finished:
 
     st.progress((idx + 1) / tot)
     st.markdown(
-        f"<div style='background-color:#EFF6FF; border:1px solid #93C5FD; border-left:5px solid #1D4ED8; border-radius:6px; padding:8px 12px; margin-top:-4px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;'>"
+        f"<div class='opo-cabecera-tema-box' style='background-color:#EFF6FF; border:1px solid #93C5FD; border-left:5px solid #1D4ED8; border-radius:6px; padding:8px 12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;'>"
         f"<span style='font-size:14px; font-weight:700; color:#1E3A8A !important;'>📘 {etiqueta_tema}</span>"
         f"<span style='font-size:13px; font-weight:700; color:#1D4ED8 !important; background:#DBEAFE; padding:2px 8px; border-radius:4px;'>{tipo_item_lbl} {idx + 1} de {tot}</span>"
         f"</div>",
@@ -12670,7 +12724,7 @@ elif not st.session_state.finished:
         if q.get('preamble'):
             preamble_html = _formatear_parrafos_compactos_html(q['preamble'].strip())
             st.markdown(
-                f"<div style='background-color:#FFFFFF; border:1px solid #CBD5E1; border-left:4px solid #1F77B4; border-radius:6px; padding:10px 14px; margin-bottom:8px; font-size:15.5px; font-weight:700; line-height:1.36; text-align:justify; color:#0F172A !important;'>{preamble_html}</div>",
+                f"<div class='opo-preambulo-box' style='background-color:#FFFFFF; border:1px solid #CBD5E1; border-left:4px solid #1F77B4; border-radius:6px; padding:10px 14px; font-size:15.5px; font-weight:700; line-height:1.36; text-align:justify; color:#0F172A !important;'>{preamble_html}</div>",
                 unsafe_allow_html=True
             )
 
@@ -12679,14 +12733,14 @@ elif not st.session_state.finished:
             if not re.match(r'^(?:EP[ÍI]GRAFE|PREGUNTA)\b', txt_ep_mostrar, re.IGNORECASE):
                 txt_ep_mostrar = f"EPÍGRAFE {idx + 1}: {txt_ep_mostrar}"
             st.markdown(
-                f"<div style='background-color:#FFFFFF; border:2px solid #1E3A8A; border-left:6px solid #1E3A8A; border-radius:8px; padding:10px 14px; margin-bottom:10px;'>"
+                f"<div class='opo-epigrafe-box' style='background-color:#FFFFFF; border:2px solid #1E3A8A; border-left:6px solid #1E3A8A; border-radius:8px; padding:10px 14px;'>"
                 f"<div style='font-size:12px; font-weight:800; color:#1D4ED8 !important; letter-spacing:0.4px; margin-bottom:3px;'>📝 EPÍGRAFE QUE SE PREGUNTA (DESARROLLO):</div>"
                 f"<div style='font-size:18px; font-weight:800; color:#0F172A !important; line-height:1.35; text-align:justify;'>{html.escape(txt_ep_mostrar)}</div>"
                 f"</div>",
                 unsafe_allow_html=True
             )
         else:
-            st.markdown(f"<p style='font-size: 18px; font-weight: 700; color: #2C3E50 !important; margin-bottom: 6px; line-height: 1.34; text-align: justify;'>{q['question_text']}</p>", unsafe_allow_html=True)
+            st.markdown(f"<p class='opo-enunciado-pregunta' style='font-size: 18px; font-weight: 700; color: #2C3E50 !important; line-height: 1.34; text-align: justify;'>{q['question_text']}</p>", unsafe_allow_html=True)
 
     if es_abierta:
         render_dictado_voz_tiempo_real(idx)
