@@ -4373,7 +4373,7 @@ def _atomizar_linea_test_fn(raw_line, is_bold):
             cola_exp = m_reta_esp.group(2).strip()
         else:
             m_exp_inline = re.search(
-                r'(?<=[.?!»"\)\]])\s*((?:#\s*)?(?:EXPLICACI[ÓO]N(?:\s+DETALLADA|\s+Y\s+JUSTIFICACI[ÓO]N\s+LEGAL|\s+Y\s+BASE\s+LEGAL|\s+PARA\s+ESTUDIO|\s*\([^)]*\))?|Justificaci[óo]n\s+legal)\s*[:\.]\s*.*)$',
+                r'(?<=[.?!»"\)\]])\s*((?:#\s*)?(?:[«"<]+\s*)?(?:EXPLICACI[ÓO]N(?:\s+DETALLADA|\s+Y\s+JUSTIFICACI[ÓO]N\s+LEGAL|\s+Y\s+BASE\s+LEGAL|\s+PARA\s+ESTUDIO|\s*\([^)]*\))?|Justificaci[óo]n\s+legal)\s*[:\.]\s*.*)$',
                 l,
                 flags=re.IGNORECASE
             )
@@ -4663,7 +4663,7 @@ def _parse_test_fn(file_bytes, max_options=None):
         r'^(?:#\s*)?([a-dA-D]\)\s*(?=(?:\.{2,}|…)\s*\S|[A-ZÁÉÍÓÚÑ¡¿"\'«\d])|[a-d]\)\s+(?=[a-záéíóúñ]{2,}\b)|[a-dA-D][\.\-]\s+)(.+)$'
     )
     pat_exp = re.compile(
-        r'^(?:#\s*)?(?:EXPLICACI[ÓO]N(?:\s+DETALLADA|\s+Y\s+JUSTIFICACI[ÓO]N\s+LEGAL|\s+Y\s+BASE\s+LEGAL|\s+PARA\s+ESTUDIO|\s*\([^)]*\))?(?:\s*[:\.]\s*|\s+(?=[A-ZÁÉÍÓÚÑ"«¡¿]))|Justificaci[óo]n\s+legal\s*:\s*|(?:Respuesta(?:\s+correcta)?|Soluci[óo]n)\s*:\s*)(.*)$',
+        r'^(?:#\s*)?(?:[«"<]+\s*)?(?:EXPLICACI[ÓO]N(?:\s+DETALLADA|\s+Y\s+JUSTIFICACI[ÓO]N\s+LEGAL|\s+Y\s+BASE\s+LEGAL|\s+PARA\s+ESTUDIO|\s*\([^)]*\))?(?:\s*[:\.]\s*|\s+(?=[A-ZÁÉÍÓÚÑ"«¡¿]))|Justificaci[óo]n\s+legal\s*:\s*|(?:Respuesta(?:\s+correcta)?|Soluci[óo]n)\s*:\s*)(.*)$',
         re.IGNORECASE
     )
     pat_exp_articulo_directo = re.compile(
@@ -4703,7 +4703,10 @@ def _parse_test_fn(file_bytes, max_options=None):
         q_obj["answer"] = ans_final if 0 <= ans_final < len(opts_limpias) else -1
 
         if q_obj.get("explanation"):
-            q_obj["explanation"] = PDFQuizParser._reconstruir_parrafos_explicacion_test(q_obj["explanation"])
+            exp_clean_wrap = q_obj["explanation"].strip()
+            if "«" not in exp_clean_wrap and exp_clean_wrap.endswith(("»", ">>>")):
+                exp_clean_wrap = re.sub(r'(?:»|>{2,})\s*$', '', exp_clean_wrap).strip()
+            q_obj["explanation"] = PDFQuizParser._reconstruir_parrafos_explicacion_test(exp_clean_wrap)
 
         if q_obj["answer"] == -1 and q_obj.get("explanation"):
             exp_txt = q_obj["explanation"]
@@ -5356,7 +5359,7 @@ def _atomizar_linea_supuesto_test_seguro(raw_line, is_bold):
     cola_exp = None
     if not es_inicio_enunciado:
         m_exp_inline = re.search(
-            r'(?<=[.?!»"\)\]])\s*((?:#\s*)?(?:EXPLICACI[ÓO]N(?:\s+DETALLADA|\s+Y\s+JUSTIFICACI[ÓO]N\s+LEGAL|\s+Y\s+BASE\s+LEGAL|\s+PARA\s+ESTUDIO|\s*\([^)]*\))?|Justificaci[óo]n\s+legal(?:\s+y\s+resoluci[óo]n\s+del\s+caso)?)\s*[:\.]\s*.*)$',
+            r'(?<=[.?!»"\)\]])\s*((?:#\s*)?(?:[«"<]+\s*)?(?:EXPLICACI[ÓO]N(?:\s+DETALLADA|\s+Y\s+JUSTIFICACI[ÓO]N\s+LEGAL|\s+Y\s+BASE\s+LEGAL|\s+PARA\s+ESTUDIO|\s*\([^)]*\))?|Justificaci[óo]n\s+legal(?:\s+y\s+resoluci[óo]n\s+del\s+caso)?)\s*[:\.]\s*.*)$',
             l,
             flags=re.IGNORECASE
         )
@@ -5578,7 +5581,7 @@ def _parse_supuestos_test_administrativos_fn(file_bytes, max_options=4):
     pat_opt_test = re.compile(r'^(?:#+\s*)?([a-d]\)\s*(?=(?:\.{2,}|…)\s*\S|[A-ZÁÉÍÓÚÑ¡¿"\'«\d])|[a-d][\.\-]\s+|[A-D]\)\s*)(.+)$')
     pat_opt_empty = re.compile(r'^(?:#+\s*)?([a-d][\.\-]|[A-D]\))\s*$')
     pat_exp_test = re.compile(
-        r'^(?:#+\s*)?(?:EXPLICACI[ÓO]N(?:\s+DETALLADA|\s+Y\s+JUSTIFICACI[ÓO]N\s+LEGAL|\s+Y\s+BASE\s+LEGAL|\s+PARA\s+ESTUDIO|\s*\([^)]*\))?\s*[:\.]?\s*|Justificaci[óo]n\s+legal(?:\s+y\s+resoluci[óo]n\s+del\s+caso)?\s*[:\.]?\s*|(?:Respuesta(?:\s+correcta)?|Soluci[óo]n)\s*:\s*)(.*)$',
+        r'^(?:#+\s*)?(?:[«"<]+\s*)?(?:EXPLICACI[ÓO]N(?:\s+DETALLADA|\s+Y\s+JUSTIFICACI[ÓO]N\s+LEGAL|\s+Y\s+BASE\s+LEGAL|\s+PARA\s+ESTUDIO|\s*\([^)]*\))?\s*[:\.]?\s*|Justificaci[óo]n\s+legal(?:\s+y\s+resoluci[óo]n\s+del\s+caso)?\s*[:\.]?\s*|(?:Respuesta(?:\s+correcta)?|Soluci[óo]n)\s*:\s*)(.*)$',
         re.IGNORECASE
     )
     pat_exp_directa_sin_etiqueta = re.compile(
@@ -5739,7 +5742,10 @@ def _parse_supuestos_test_administrativos_fn(file_bytes, max_options=4):
         q_obj["answer"] = ans_fin if 0 <= ans_fin < len(opts_norm) else -1
 
         if q_obj.get("explanation"):
-            q_obj["explanation"] = PDFQuizParser._reconstruir_parrafos_explicacion_test(q_obj["explanation"])
+            exp_clean_wrap_t = q_obj["explanation"].strip()
+            if "«" not in exp_clean_wrap_t and exp_clean_wrap_t.endswith(("»", ">>>")):
+                exp_clean_wrap_t = re.sub(r'(?:»|>{2,})\s*$', '', exp_clean_wrap_t).strip()
+            q_obj["explanation"] = PDFQuizParser._reconstruir_parrafos_explicacion_test(exp_clean_wrap_t)
 
         if q_obj["answer"] == -1 and q_obj.get("explanation"):
             exp_t = q_obj["explanation"]
@@ -5816,7 +5822,7 @@ def _parse_supuestos_test_administrativos_fn(file_bytes, max_options=4):
         m_q = pat_q_sup_test.match(s_l)
         m_opt_e = pat_opt_empty.match(s_l)
         m_opt = pat_opt_test.match(s_l)
-        es_cab_exp = bool(re.match(r'^(?:#+\s*)?(?:EXPLICACI[ÓO]N|Justificaci[óo]n\s+legal|Respuesta(?:\s+correcta)?\s*:|Soluci[óo]n\s*:)', s_raw, re.IGNORECASE))
+        es_cab_exp = bool(re.match(r'^(?:#+\s*)?(?:[«"<]+\s*)?(?:EXPLICACI[ÓO]N|Justificaci[óo]n\s+legal|Respuesta(?:\s+correcta)?\s*:|Soluci[óo]n\s*:)', s_raw, re.IGNORECASE))
         m_exp = pat_exp_test.match(s_l) if es_cab_exp else None
 
         if m_q and not m_opt and not m_opt_e:
@@ -12342,10 +12348,15 @@ elif not st.session_state.finished:
     .block-container div.stButton > button[kind="primary"]::before {
         background: radial-gradient(circle at center, #000000 0px, #000000 5px, #FFFFFF 5.5px, #FFFFFF 100%) !important;
     }
+    .block-container div.stButton > button > div,
     .block-container div.stButton > button [data-testid="stMarkdownContainer"] {
+        display: flex !important;
         flex: 1 1 0% !important;
         width: 100% !important;
-        text-align: justify !important;
+        max-width: 100% !important;
+        justify-content: flex-start !important;
+        align-items: flex-start !important;
+        text-align: left !important;
     }
     .block-container div.stButton > button p,
     .block-container div.stButton > button span,
@@ -12353,7 +12364,10 @@ elif not st.session_state.finished:
         font-size: 17px !important;
         font-weight: 400 !important;
         line-height: 1.36 !important;
+        justify-content: flex-start !important;
         text-align: justify !important;
+        text-align-last: left !important;
+        width: 100% !important;
         color: #000000 !important;
         -webkit-text-fill-color: #000000 !important;
         white-space: normal !important;
@@ -12383,9 +12397,12 @@ elif not st.session_state.finished:
         background-color: #E2E8F0 !important;
         border-color: #94A3B8 !important;
     }
+    .block-container [data-testid="stHorizontalBlock"] div.stButton > button > div,
     .block-container [data-testid="stHorizontalBlock"] div.stButton > button [data-testid="stMarkdownContainer"] {
         flex: 0 1 auto !important;
         width: auto !important;
+        justify-content: center !important;
+        align-items: center !important;
         text-align: center !important;
     }
     .block-container [data-testid="stHorizontalBlock"] div.stButton > button p,
@@ -12394,7 +12411,10 @@ elif not st.session_state.finished:
         font-size: 14.5px !important;
         font-weight: 500 !important;
         line-height: 1.3 !important;
+        width: auto !important;
+        justify-content: center !important;
         text-align: center !important;
+        text-align-last: center !important;
         color: #1E293B !important;
         -webkit-text-fill-color: #1E293B !important;
     }
@@ -12423,7 +12443,10 @@ elif not st.session_state.finished:
         -webkit-text-fill-color: #FFFFFF !important;
         font-weight: 800 !important;
         font-size: 14.5px !important;
+        width: auto !important;
+        justify-content: center !important;
         text-align: center !important;
+        text-align-last: center !important;
     }
 
     .opo-supuesto-planteamiento, .opo-supuesto-planteamiento * {
