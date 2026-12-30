@@ -73,7 +73,8 @@ USUARIOS_AUTORIZADOS = {
         "cynthiaflafla14@gmail.com", "fragosotorbellinocarmen@gmail.com", "pherrerojulian@gmail.com",
         "delfijv19@gmail.com", "marielipedreira@hotmail.com", "vanessagarciajimenez87@gmail.com",
         "luiscacid@gmail.com", "miguelromanrmm@gmail.com", "patripintoalvarez@gmail.com",
-        "alexandrajimenezmontoliu@gmail.com", "pedromarquezpavon58@gmail.com", "lucemberg3@gmail.com"
+        "alexandrajimenezmontoliu@gmail.com", "pedromarquezpavon58@gmail.com", "lucemberg3@gmail.com",
+        "mariaisabelencinasrey@gmail.com", "mariaisabelencinasrey@gmail.co"
     ],
     "GESTION": [
         "vsaurod@gmail.com", "mariaquirosmonge5@gmail.com", "vanessagomeztdla@gmail.com",
@@ -13633,5 +13634,6 @@ else:
     c2_b.button(lbl_cambiar, key="btn_sub_bot", on_click=action_subir_otro, use_container_width=True)
     c3_b.button("🚪 Finalizar Sesión", key="btn_out_bot", on_click=action_finalizar_sesion, use_container_width=True, type="primary")
 # === FIN SECCIÓN 5C ===
+
 
 
