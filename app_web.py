@@ -10047,12 +10047,139 @@ def _clave_unidad_tematica_adm(categoria, nombre_doc):
     return f"{categoria}_T{n_t:02d}{sub_l}"
 
 def _limpiar_enunciado_sin_numero(txt_q):
-    return re.sub(
+    t = re.sub(
         r'^(?:#\s*)?(?:Pregunta\s+|Cuesti[óo]n\s+)?(?:[Rr]\d{1,3}|\d{1,3})\s*(?:\.\-|\-\.|[:\.\-\)])+\s*(?:\((?:RESERVA(?:\s*\d+)?)\)\s*|\[RESERVA(?:\s*\d+)?\]\s*)?',
         '',
         (txt_q or "").strip(),
         flags=re.IGNORECASE
     ).strip()
+    t = re.sub(r'\s*\(p[áa]ginas?\s+\d+[^)]*,\s*tema\s+[^)]+\)\.?\s*$', '', t, flags=re.IGNORECASE).strip()
+    return t
+
+def _limpiar_planteamiento_supuesto_simulacro(texto_pl):
+    """
+    Elimina del planteamiento de un supuesto cualquier cabecera o título incrustado del PDF original
+    (como 'SUPUESTO PRÁCTICO TIPO TEST - TEMA 6: LA RECAUDACIÓN EN VÍA EJECUTIVA', 'CASO PRÁCTICO: ...',
+    'TEMA X: ...', letras iniciales de sub-bloque 'A)', 'B)', 'C)' o referencias '(página X, tema Y)'),
+    dejando únicamente el enunciado fáctico limpio.
+    """
+    if not texto_pl:
+        return ""
+    t = str(texto_pl).strip()
+
+    verbos_narrativos = re.compile(
+        r'\b(?:sigue|audita|inicia|tramita|solicita|presenta|sufre|trabaja|presta|cuenta|fallece|contrata|'
+        r'acude|tiene|recibe|debe|cumpli[óo]|comenz[óo]|result[óo]|ostenta|percibe|causa|naci[óo]|convive|'
+        r'desarrolla|realiza|mantiene|decide|comunica|notifica|reconoce|declara|extingue|dirige|abona|enfrenta)\b',
+        re.IGNORECASE
+    )
+
+    def _limpiar_prefijo_en_parrafo(par):
+        p = par.strip()
+        if not p:
+            return ""
+
+        # A) Línea/párrafo íntegro en MAYÚSCULAS que sea título de Tema / Supuesto / Caso Práctico
+        letras_p = [ch for ch in p if ch.isalpha()]
+        if letras_p and all(ch.isupper() for ch in letras_p) and len(p) <= 230:
+            if re.search(
+                r'\b(?:SUPUESTOS?|CASOS?|PR[ÁA]CTICOS?|PR[ÁA]CTICAS?|TEMAS?|TEST|BLOQUE|PARTE|CUESTIONARIO|EJERCICIO)\b',
+                p,
+                re.IGNORECASE
+            ):
+                return ""
+
+        # B) Encabezado corto tipo "Supuesto Práctico Tipo Test - Tema 6: La Recaudación en Vía Ejecutiva" sin verbo narrativo
+        if len(p) <= 165 and not verbos_narrativos.search(p):
+            if re.match(
+                r'^(?:#+\s*)?(?:(?:BLOQUE|PARTE)\s+[IVX\d]+\s*[:\-–—\.]\s*)?'
+                r'(?:(?:SUPUESTOS?|CASOS?)\s*(?:PR[ÁA]CTICOS?|PR[ÁA]CTICAS?)?|TEMAS?\s+\d+[A-Za-z]?)\b[^.?!]*$',
+                p,
+                re.IGNORECASE
+            ):
+                return ""
+
+        # C) Prefijo en MAYÚSCULAS pegado en la misma línea delante del inicio del relato
+        #    Ej: "SUPUESTO PRÁCTICO TIPO TEST - TEMA 6: LA RECAUDACIÓN EN VÍA EJECUTIVA La Unidad de Recaudación..."
+        m_allcaps_prefix = re.match(
+            r'^(?:#+\s*)?(?:(?:[A-Z]\)|[A-CE-Z][\.\-])\s+)?'
+            r'((?!(?:D\.(?:ª\s|\s)|Dª\.?\s|Dña\.?\s))(?:[A-ZÁÉÍÓÚÑÜ0-9]+|[:,\.\-–—/()«»"\'ºª°])+?'
+            r'(?:\s+(?!(?:D\.(?:ª\s|\s)|Dª\.?\s|Dña\.?\s))(?:[A-ZÁÉÍÓÚÑÜ0-9]+|[:,\.\-–—/()«»"\'ºª°])+)*)'
+            r'\s+'
+            r'((?:\d{1,2}[\.\)]\s+|[•·\-]\s+)?(?:["«\'¡¿\(]*[A-ZÁÉÍÓÚÑÜ][a-záéíóúñü].*|(?:D\.|D\.ª|Dª\.?|Dña\.?)\s+[A-ZÁÉÍÓÚÑÜ][a-záéíóúñü].*))$',
+            p
+        )
+        if m_allcaps_prefix:
+            cab_cand = m_allcaps_prefix.group(1).strip()
+            resto_cand = m_allcaps_prefix.group(2).strip()
+            minusculas_cab = [ch for ch in cab_cand if ch.isalpha() and ch.islower() and ch not in ('º', 'ª')]
+            if not minusculas_cab and re.search(
+                r'\b(?:SUPUESTOS?|CASOS?|PR[ÁA]CTICOS?|PR[ÁA]CTICAS?|TEMAS?|CUESTIONARIO|BLOQUE|PARTE)\b',
+                cab_cand,
+                re.IGNORECASE
+            ):
+                p = resto_cand
+
+        # D) Prefijo en Mayúsculas/Minúsculas con separador ':', '.', ' - ', ' – ', ' — ' que mencione SUPUESTO / CASO / TEMA
+        for _ in range(2):
+            m_sep = re.match(
+                r'^(?:#+\s*)?(?:(?:[A-Z]\)|[A-CE-Z][\.\-])\s+)?'
+                r'('
+                r'(?:(?:BLOQUE|PARTE)\s+[IVX\d]+\s*[:\-–—\.]\s*)?'
+                r'(?:SUPUESTOS?|CASOS?|TEMAS?)\b[^:\n]{0,135}?'
+                r')'
+                r'(?:\s*[:\.]+\s+|\s+[\-–—]\s+(?=["«\'¡¿]*(?:El|La|Los|Las|Un|Una|En|Durante|Con|Don|Do[ñn]a|D\.|D\.ª|Para|Por|Ante|Tras)\b))'
+                r'(["«\'¡¿\(]*(?:[A-ZÁÉÍÓÚÑÜ]|\d).{20,})$',
+                p,
+                flags=re.IGNORECASE
+            )
+            if m_sep:
+                cab_s = m_sep.group(1).strip()
+                resto_s = m_sep.group(2).strip()
+                if not verbos_narrativos.search(cab_s):
+                    letras_resto_ini = [ch for ch in resto_s[:35] if ch.isalpha()]
+                    if not (letras_resto_ini and all(ch.isupper() for ch in letras_resto_ini)):
+                        p = resto_s
+                        continue
+            break
+
+        # E) Quitar etiqueta simple inicial ("SUPUESTO 1:", "CASO 2.-") o letra de sub-bloque ("A) ", "B) ", "C) ") sin tocar "D. " / "D.ª "
+        p = re.sub(
+            r'^(?:#+\s*)?(?:(?:SUPUESTOS?|CASOS?)(?:\s+PR[ÁA]CTICOS?)?(?:\s+TIPO\s+TEST)?(?:\s+(?:N\.?\s*[º°]?\s*)?(?:\d{1,2}|[IVX]{1,4}|[A-Z]))?\s*[:\.\-–—]+\s*)',
+            '',
+            p,
+            flags=re.IGNORECASE
+        ).strip()
+        p = re.sub(r'^(?:[A-Z]\)|[A-CE-Z][\.\-])\s+(?=["«\'¡¿\(]*[A-ZÁÉÍÓÚÑÜ])', '', p).strip()
+        return p
+
+    parrafos = [ln.strip() for ln in re.split(r'\n\s*\n|\n', t) if ln.strip()]
+    nuevos_parrafos = []
+    encabezado_limpiado = False
+    for par in parrafos:
+        if not encabezado_limpiado:
+            p_limpio = _limpiar_prefijo_en_parrafo(par)
+            if not p_limpio:
+                continue
+            nuevos_parrafos.append(p_limpio)
+            encabezado_limpiado = True
+        else:
+            letras_mid = [ch for ch in par if ch.isalpha()]
+            if letras_mid and all(ch.isupper() for ch in letras_mid) and len(par) <= 180 and re.search(r'\b(?:SUPUESTOS?|CASOS?|TEMAS?)\b', par):
+                continue
+            nuevos_parrafos.append(par)
+
+    res = "\n\n".join(nuevos_parrafos).strip()
+
+    # Ajustar la coletilla final si decía "responda a las siguientes cinco/diez/... cuestiones" (en el simulacro son 4 cuestiones por supuesto)
+    res = re.sub(
+        r'(\bresponda(?:\s+de\s+forma\s+razonada)?\s+a\s+las\s+siguientes\s+)(?:cinco|seis|siete|ocho|nueve|diez|doce|quince|veinte|\d+)(\s+(?:cuestiones|preguntas))',
+        r'\1cuatro\2',
+        res,
+        flags=re.IGNORECASE
+    )
+    res = re.sub(r'\s*\(p[áa]ginas?\s+\d+[^)]*,\s*tema\s+[^)]+\)\.?\s*$', '', res, flags=re.IGNORECASE).strip()
+    return res
 
 def generar_simulacro_oficial_completo_adm(diccionario_completo):
     """
@@ -10303,9 +10430,10 @@ def generar_simulacro_oficial_completo_adm(diccionario_completo):
         cands = list(bl["candidatas"])
         elegidas_4 = random.sample(cands, 4) if len(cands) >= 4 else cands[:]
         preguntas_4_barajadas = [_barajar_opciones_pregunta_individual(q_4) for q_4 in elegidas_4]
+        planteamiento_depurado = _limpiar_planteamiento_supuesto_simulacro(bl["planteamiento"]) or bl["planteamiento"].strip()
         bloques_supuestos_finales.append({
             "tema_origen": bl["tema_origen"],
-            "planteamiento": bl["planteamiento"],
+            "planteamiento": planteamiento_depurado,
             "preguntas": preguntas_4_barajadas
         })
 
@@ -10451,10 +10579,11 @@ def generar_docx_simulacro_oficial_adm(datos_sim, version_profesor=True, logo_pa
 
     body_parts.append(_w_p(_w_run(titulo_doc, bold=True, color="FFFFFF", size_hp=25), align="center", sb=40, sa=40, fill="1E3A8A"))
     body_parts.append(_w_p(_w_run(f"{sub_ver}  ·  Fecha: {fecha_gen}", bold=True, color="1E3A8A", size_hp=20), align="center", sb=40, sa=80, fill="EFF6FF", bdr="93C5FD"))
+    resumen_cobertura_prof = f" ({len(datos_sim.get('temas_test_cubiertos', []))} documentos del temario cubiertos)" if version_profesor else ""
     body_parts.append(_w_p(
         _w_run(
-            f"1.ª Parte: {len(datos_sim.get('test_70', []))} preguntas tipo test + {len(datos_sim.get('reserva_5', []))} preguntas de reserva "
-            f"({len(datos_sim.get('temas_test_cubiertos', []))} documentos del temario cubiertos)  |  "
+            f"1.ª Parte: {len(datos_sim.get('test_70', []))} preguntas tipo test + {len(datos_sim.get('reserva_5', []))} preguntas de reserva"
+            f"{resumen_cobertura_prof}  |  "
             f"2.ª Parte: Supuesto Práctico de {sum(len(b.get('preguntas', [])) for b in datos_sim.get('bloques_supuestos', []))} preguntas "
             f"({len(datos_sim.get('bloques_supuestos', []))} supuestos × 4 cuestiones).",
             italic=True, color="334155", size_hp=20
@@ -10546,7 +10675,8 @@ def generar_docx_simulacro_oficial_adm(datos_sim, version_profesor=True, logo_pa
                 align="left", sb=180, sa=80, fill="DBEAFE", bdr="1D4ED8", keep_next=True
             ))
 
-            pl_txt = (b_s.get("planteamiento") or "").strip()
+            pl_raw_b = (b_s.get("planteamiento") or "").strip()
+            pl_txt = _limpiar_planteamiento_supuesto_simulacro(pl_raw_b) or pl_raw_b
             pars_pl = [p.strip() for p in re.split(r'\n\s*\n|\n', pl_txt) if p.strip()]
             for idx_pl, p_pl in enumerate(pars_pl):
                 body_parts.append(_w_p(
@@ -10620,6 +10750,7 @@ def action_finalizar_sesion():
     st.session_state.borrar_backup_ls = True
     st.session_state.do_scroll = True
 # === FIN SECCIÓN 4C ===
+
 
 # === SECCIÓN 4D: MOTOR DE PROGRESO DEL ALUMNO, INSIGNIAS, FILTROS E INFORME PDF ===
 def _normalizar_categoria_progreso(cat_str):
