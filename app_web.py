@@ -3376,8 +3376,7 @@ class PDFQuizParser:
             return []
 
         pat_pregunta_explicita = re.compile(
-            r'^(?:#\s*)?(?:CUESTI[ÓO]N\s+|PREGUNTA\s+)?(\d{1,2})(?!\d)\s*[\.\-\)]\s*(?![ºª°a-zA-Z]\b)\s*(["«\'¿¡\(\[]*[A-ZÁÉÍÓÚÑ].*)$',
-            re.IGNORECASE
+            r'^(?:#\s*)?(?:(?:CUESTI[ÓO]N|Cuesti[óo]n|cuesti[óo]n|PREGUNTA|Pregunta|pregunta)\s+)?(\d{1,2})(?!\d)\s*[\.\-\)](?!\s*(?:[ºª°]|\d|[a-zA-Z][\)\.\-]))\s*(["«\'¿¡\(\[]*[A-ZÁÉÍÓÚÑ].*)$'
         )
         pat_cierre_planteamiento = re.compile(
             r'(?:responda\s+de\s+forma\s+razonada|siguientes\s+(?:\w+\s+)?cuestiones\s+pr[áa]cticas|responda\s+a\s+las\s+siguientes\s+preguntas)\s*:\s*$',
@@ -5380,8 +5379,11 @@ def _atomizar_linea_supuesto_test_seguro(raw_line, is_bold):
         l = m_q_with_a.group(2).strip()
 
     # Si la línea comienza por un encabezado de bloque de supuesto como "A) El departamento..." o "B) Durante la segunda semana..."
-    # y no contiene opciones B) C) D) en la misma línea, se conserva íntegra sin trocear como opción.
-    if re.match(r'^(?:#+\s*)?[A-Z][\)\.\-]\s+["«\'¡¿\(]*[A-ZÁÉÍÓÚÑ].{25,}$', l) and not re.search(r'\s+[B-D]\)\s+\S+', l):
+    # y no contiene una segunda opción mayúscula B)/C)/D) tras signo de puntuación en la misma línea, se conserva íntegra.
+    if (
+        re.match(r'^(?:#+\s*)?[A-Z][\)\.\-]\s+["«\'¡¿\(]*[A-ZÁÉÍÓÚÑ].{25,}$', l) and
+        not re.search(r'(?<=[.?!»"\)\];:])\s+[B-D]\)\s+[A-ZÁÉÍÓÚÑ¡¿"\'«\d]', l)
+    ):
         if cola_exp:
             return [(l, is_bold), (cola_exp, False)]
         return [(l, is_bold)]
@@ -5392,7 +5394,10 @@ def _atomizar_linea_supuesto_test_seguro(raw_line, is_bold):
         l,
         flags=re.IGNORECASE
     )
-    tiene_serie_mayus = bool(re.search(r'(?:^|\s)A\)\s+\S+.*?\s+B\)\s+\S+', l_prot))
+    tiene_serie_mayus = bool(
+        re.match(r'^(?:#+\s*)?[A-C][\)\.\-]\s+\S+', l_prot) and
+        re.search(r'(?<=[.?!»"\)\];:])\s+[B-D]\)\s+[A-ZÁÉÍÓÚÑ¡¿"\'«\d]', l_prot)
+    )
     pat_split_opts = (
         r'(?:(?<=[.?!»"\)\];:])(?<!\b[A-Z]\.)\s*|\s{2,})(?=(?:#\s*)?(?:[a-d]\)\s*|[a-d][\.\-]\s+|[A-D]\)\s*)(?:(?:\.{2,}|…)\s*\S|[A-ZÁÉÍÓÚÑ¡¿"\'«\d]))'
         if tiene_serie_mayus else
@@ -5586,8 +5591,7 @@ def _parse_supuestos_test_administrativos_fn(file_bytes, max_options=4):
         return []
 
     pat_q_sup_test = re.compile(
-        r'^(?:#+\s*)?(?:(?:Pregunta|Cuesti[óo]n)\s+([Rr]?\d{1,3})(?!\d)\s*(?:\.\-|\-\.|[:\.\-\)])+\s*|([Rr]?\d{1,3})(?!\d)\s*(?:\.\-|\-\.|[:\.\-\)])+\s*)(?:\(RESERVA\)\s*)?(["«\'¿¡\(\[]*[A-ZÁÉÍÓÚÑ].*)$',
-        re.IGNORECASE
+        r'^(?:#+\s*)?(?:(?:Pregunta|pregunta|PREGUNTA|Cuesti[óo]n|cuesti[óo]n|CUESTI[ÓO]N)\s+([Rr]?\d{1,3})(?!\d)\s*(?:\.\-|\-\.|[:\.\-\)])+\s*|([Rr]?\d{1,3})(?!\d)\s*(?:\.\-|\-\.|[:\.\-\)])+(?!\s*(?:[ºª°]|\d|[a-zA-Z][\)\.\-]))\s*)(?:\((?:RESERVA|Reserva|reserva)\)\s*)?(["«\'¿¡\(\[]*[A-ZÁÉÍÓÚÑ].*)$'
     )
     pat_opt_test = re.compile(r'^(?:#+\s*)?([a-d]\)\s*(?=(?:\.{2,}|…)\s*\S|[A-ZÁÉÍÓÚÑ¡¿"\'«\d])|[a-d][\.\-]\s+|[A-D]\)\s*)(.+)$')
     pat_opt_empty = re.compile(r'^(?:#+\s*)?([a-dA-D][\)\.\-])\s*$')
@@ -5615,11 +5619,27 @@ def _parse_supuestos_test_administrativos_fn(file_bytes, max_options=4):
     )
 
     def _tiene_opciones_test_antes_de_otro_item(idx_item, lista_ln):
-        for j_look in range(idx_item + 1, min(len(lista_ln), idx_item + 32)):
+        vio_a = False
+        for j_look in range(idx_item + 1, min(len(lista_ln), idx_item + 48)):
             sl_look = re.sub(r'^#+\s*', '', lista_ln[j_look][0]).strip()
-            if pat_opt_test.match(sl_look) or pat_opt_empty.match(sl_look):
-                return True
+            if not sl_look:
+                continue
+            m_o = pat_opt_test.match(sl_look) or pat_opt_empty.match(sl_look)
+            if m_o:
+                let_o = m_o.group(1)[0].lower()
+                if not vio_a:
+                    if let_o == 'a':
+                        vio_a = True
+                        continue
+                    # Si aparece "B) Durante la segunda semana..." o "C) En la Dirección..." sin haber visto antes la opción "a)",
+                    # se trata de un nuevo bloque de supuesto y no de las opciones de una pregunta.
+                    if re.match(r'^[B-Z][\)\.\-]\s+', sl_look):
+                        return False
+                elif let_o == 'b':
+                    return True
             if pat_q_sup_test.match(sl_look) or pat_sup_item_num.match(sl_look):
+                return False
+            if not vio_a and (pat_cabecera_expl_estricta.match(sl_look) or pat_cierre_bloque_hechos.search(sl_look)):
                 return False
         return False
 
@@ -5902,7 +5922,15 @@ def _parse_supuestos_test_administrativos_fn(file_bytes, max_options=4):
             en_mitad_enunciado_u_opciones = (
                 curr_q is not None and estado in ("QUESTION", "OPTIONS") and len(curr_q.get("options", [])) < 2
             )
-            if not en_mitad_enunciado_u_opciones and tiene_opciones_debajo:
+            exp_previa_con_cita_abierta = (
+                curr_q is not None and estado == "EXPLANATION" and
+                bool(re.search(
+                    r'\b(?:art[íi]culos?|arts?\.?|apartados?|apdos?\.?|ley|real\s+decreto|decreto|orden|de|del|al|a|en|con|por|para|seg[úu]n|conforme)\s*$',
+                    (curr_q.get("explanation") or "").rstrip(),
+                    re.IGNORECASE
+                ))
+            )
+            if not en_mitad_enunciado_u_opciones and not exp_previa_con_cita_abierta and tiene_opciones_debajo:
                 if curr_q is not None:
                     _finalizar_q_sup_test(curr_q)
                 pending_empty_opts = []
@@ -6215,8 +6243,7 @@ def _extraer_supuestos_con_bloque_solucion(file_bytes):
         re.IGNORECASE
     )
     pat_num_item = re.compile(
-        r'^(?:#\s*)?(?:Pregunta\s+|Cuesti[óo]n\s+)?(\d{1,2})(?!\d)\s*[\.\-\)]\s+(["«\'¿¡A-ZÁÉÍÓÚÑ].*)$',
-        re.IGNORECASE
+        r'^(?:#\s*)?(?:(?:Pregunta|pregunta|PREGUNTA|Cuesti[óo]n|cuesti[óo]n|CUESTI[ÓO]N)\s+)?(\d{1,2})(?!\d)\s*[\.\-\)](?!\s*(?:[ºª°]|\d|[a-zA-Z][\)\.\-]))\s+(["«\'¿¡A-ZÁÉÍÓÚÑ].*)$'
     )
 
     n_sol_headers = sum(
@@ -7057,8 +7084,7 @@ def _parse_abiertas_gestion_fn(file_bytes, modo="TODOS"):
             sub_estado = "PREAMBULO"
 
             pat_cuestion = re.compile(
-                r'^(?:#\s*)?(?:CUESTI[ÓO]N\s+|PREGUNTA\s+)?(\d{1,2})\s*[:\.\-\)]\s*(?:\(RESERVA\)\s*)?(["«\'¿¡A-ZÁÉÍÓÚÑ].*)$',
-                re.IGNORECASE
+                r'^(?:#\s*)?(?:(?:CUESTI[ÓO]N|Cuesti[óo]n|cuesti[óo]n|PREGUNTA|Pregunta|pregunta)\s+)?(\d{1,2})(?!\d)\s*[:\.\-\)](?!\s*(?:[ºª°]|\d|[a-zA-Z][\)\.\-]))\s*(?:\((?:RESERVA|Reserva|reserva)\)\s*)?(["«\'¿¡A-ZÁÉÍÓÚÑ].*)$'
             )
             pat_exp_sup = re.compile(r'^(?:#\s*)?EXPLICACI[ÓO]N(?:\s+DETALLADA)?\s*[:\.]?\s*(.*)$', re.IGNORECASE)
             pat_resp_tec = re.compile(
