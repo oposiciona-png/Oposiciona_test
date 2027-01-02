@@ -74,7 +74,7 @@ USUARIOS_AUTORIZADOS = {
         "delfijv19@gmail.com", "marielipedreira@hotmail.com", "vanessagarciajimenez87@gmail.com",
         "luiscacid@gmail.com", "miguelromanrmm@gmail.com", "patripintoalvarez@gmail.com",
         "alexandrajimenezmontoliu@gmail.com", "pedromarquezpavon58@gmail.com", "lucemberg3@gmail.com",
-        "mariaisabelencinasrey@gmail.com", "mariaisabelencinasrey@gmail.co"
+        "mariaisabelencinasrey@gmail.com", "mariaisabelencinasrey@gmail.co", "desireeperezmendez19@gmail.com"
     ],
     "GESTION": [
         "vsaurod@gmail.com", "mariaquirosmonge5@gmail.com", "vanessagomeztdla@gmail.com",
