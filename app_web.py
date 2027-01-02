@@ -9752,7 +9752,7 @@ def _actualizar_letras_explicacion_tras_barajar(texto_exp, mapa_letras, letra_co
 
     if letra_correcta_final:
         txt = re.sub(
-            r'((?:la\s+)?(?:respuesta|opci[óo]n)\s+correcta\s+(?:es\s+la|es)\s*[:\s]*[\'"«]?)([a-dA-D])([\)\'"»]?(?=\s|\.|\,|\;|\:|$))',
+            r'((?:la\s+)?(?:respuesta|opci[óo]n)\s+correcta(?:\s+es\s+la|\s+es)?\s*[:\s]*(?:la\s+)?(?:opci[óo]n\s+|alternativa\s+)?[\'"«]?)([a-dA-D])([\)\'"»]?(?=\s|\.|\,|\;|\:|\)|$))',
             lambda m: f"{m.group(1)}{letra_correcta_final.upper() if m.group(2).isupper() else letra_correcta_final}{m.group(3)}",
             txt,
             flags=re.IGNORECASE
@@ -9968,12 +9968,646 @@ def action_repetir_test():
     )
     iniciar_cronometro_test()
 
+_DOCX_TPL_BLOBS = {
+    "ct_no_logo": "eNqtkbtOwzAUhl/FOmuVODAghJJ24DICQ3mAI/sksfBNPm5p3h6nKR1QgYXR/i/fL7vdHJwVe0psgu/gqm5AkFdBGz908LZ9qm5BcEav0QZPHUzEsFm32ykSi5L13MGYc7yTktVIDrkOkXxR+pAc5nJMg4yo3nEged00N1IFn8nnKs8dsG4fqMedzeLxUK6XHYksg7hfjDOrA4zRGoW56HLv9TdKdSLUJXn08Ggir4oB5EXCrPwMOOVeysMko0m8YsrP6IpLfoSkpQ5q50qy/r3mws7Q90bROT+3xRQUMZcXd7Y+Kw6NX/21g/Nkif9/xdL7hZfH315/AuKdzeI=",
+    "ct_logo": "eNqtkstOwzAQRX/F8hYlDiwQQkm64LEEFuUDRvYksfBLHrc0f4/d0C6qhhVLz50z947tdnOwhu0xkvau47d1wxk66ZV2Y8c/t6/VA2eUwCkw3mHHZyS+6dvtHJBYZh11fEopPApBckILVPuALiuDjxZSPsZRBJBfMKK4a5p7Ib1L6FKVygzet884wM4k9nLI5SVHREOcPS2NxavjEILRElLWxd6pC5fq16HO5LGHJh3oJjdwcdWhKOsG61xw4wWnbdms1DPxnq8yaoXsA2J6A5t18e2jEsrLnc1M/bfxlc38MGiJZ75MC9FLJMpvZE19Vixod9p4NQel2SD9f4pl7sleHP9H/wN4dt+I",
+    "rels_root": "eNqNzzsOwjAMBuCrRN5pWgaEUNMuCKkrKgewEjetaB5KwqO3JwMDRQyMtn9/luv2aWZ2pxAnZwVURQmMrHRqslrApT9t9sBiQqtwdpYELBShbeozzZjyShwnH1k2bBQwpuQPnEc5ksFYOE82TwYXDKZcBs09yitq4tuy3PHwacDaZJ0SEDpVAesXT//YbhgmSUcnb4Zs+nHiK5FlDJqSgIcLiqt3u8gs8KbmqxebFxaUaqc=",
+    "doc_rels_no_logo": "eNqNj8sKwjAURH8l3L1NdSEiTd2I0K3WDwjpbRrMi9wo9u8NiGDBhcthmHOY5vB0lj0wkQlewLqqgaFXYTBeC7j2p9UOGGXpB2mDRwEzEhza5oxW5jKhyURiheFJwJRz3HNOakInqQoRfWnGkJzMJSbNo1Q3qZFv6nrL0zcDlkzWDQJSN1zybIuR9XPEfwRhHI3CY1B3hz7/8HD6EGXSmAW8c1U4wNuGL461LzKMZ00=",
+    "doc_rels_logo": "eNqtkMFKQzEQRX8lzN43TxellKbdiFDoyrYfMCTz8oLJJCRRfH9vREQLXbhweRnm3MPd7t9jUG9cqk+i4X4YQbGYZL04DZfz090aVG0klkIS1rBwhf1u+8yBWn+ps89VdYZUDXNreYNYzcyR6pAyS79MqURqPRaHmcwLOcaHcVxh+c2Aa6Y6WA3lYE9tCb1RnZfMfylI0+QNPybzGlnajR6s30QqjpuGrzx0DuBth2Ny6T8NfOwT/AhEtp4w9JIhi/uUwKt1dx9Rapca",
+    "styles": "eNplUctuwyAQ/BWLe4LrQ1RZIVGV1lIvVdXHB2wxtpEwUBbHdb++QOymTU4wAzs7O7vdf/UqOwqH0mhGbtY5yYTmppa6ZeT9rVrdkgw96BqU0YKRSSDZ77ZjiX5SArNQrrEcGem8tyWlyDvRA66NFTq8Ncb14AN0LR2Nq60zXCAG9V7RIs83tAepSRSsDb8XDQzKY4Tu2c1wRumojPaYjSUgl5KRAyj54SQJTHen8T/D8Qxpsvwd2CMoRopiYQ54ySnQ7cIJXD28RprOFuilMXuJkqwFLpMKNF64kGueR0dKxgiLzS94GVQgYPBmbmLnJn9l6VU2Kfsg4Scbyi04aB3YLqrWp2+hZUTp42PNyFPcg0o5a+jFMt9Mp7k/q7Srk49UeL7h7gdl2LwI",
+    "doc_open": "eNqd0MFuwjAMBuBXqXynKRzQVFG4IJ5gPECWuDRSY0d2WMbbLxMgdTfE0frlT7+9O/zEuflG0cA0wLrtoEFy7ANdBjh/nlYf0Gi25O3MhAPcUOGw35Xes7tGpNxUgLQvA0w5p94YdRNGqy0npJqNLNHmOsrFFBafhB2qVj/OZtN1WxNtIHgw8grD4xgcHh8F7ojgbHO9QaeQ9KmV9ArnxZZFnf8lj/fwKdo3wOV9Kbg3hLqVr4Lw9/cv9rf9L9fOn0g=",
+    "logo_draw": "eNqlUltqwzAQvIrQASIlkDYVcT9KaSmENoReQJFlW2A9kJTEuX13HcdxKfSj/bFn0exoNLvrk4iP65MoozwZVwMMwrjWOE1Kk/JnQTnt0dOINiPaIepbdJe1y0R1BZ0/8CXnwFDngt6vlqv5grKeVHq1jcSUwKHESasLuvG1Jx/BJ6OMdxKJUtRRhsYo0tnWJSEL2uQcBGNJNdrKNPNBOzirfLQyQxlrNti3LVtwfsesNI5OpJ5lluQQzR+kglH5EDWoARJhtAXo32ruuDUQyaVQ78chHX5Np4V0ZsHVGMuVgg1Qsh/9+9aEF9O2+GzEJApt9xr04luJOV/CTTnqrBqEFbB3WmWUmxyw72pYpYC3SNFV0eLfVxXpeqNn/PbCsAK/zZ/dukNM+VV7SxCAPbDQD0seN2kwc6UMbi73s2ECPWMy2WkNeNxgxLfFZrjpX00Q/FI=",
+}
+
+def _decodificar_tpl_docx(clave):
+    return zlib.decompress(base64.b64decode(_DOCX_TPL_BLOBS[clave].encode("ascii"))).decode("utf-8")
+
+def _barajar_opciones_pregunta_individual(q_orig):
+    patrones_fijos = [
+        r'todas\s+son\s+(correctas|incorrectas|falsas|verdaderas)',
+        r'todas\s+las\s+respuestas?\s+son\s+(correctas|incorrectas|falsas|verdaderas)',
+        r'ninguna\s+es\s+correcta',
+        r'ninguna\s+de\s+las\s+(anteriores|respuestas?)\s+es\s+correcta',
+        r'las\s+opciones?\s+[a-d]\s*y\s*[a-d]\s+son\s+correctas'
+    ]
+    q = dict(q_orig)
+    opciones_originales = []
+    tiene_fija = False
+    for idx_o, opt in enumerate(q.get("options", [])):
+        m_let = re.match(r'^([a-zA-Z])[\)\.\-]\s*(.+)$', (opt or "").strip())
+        if m_let:
+            let_o = m_let.group(1).lower()
+            to = m_let.group(2).strip()
+        else:
+            let_o = chr(97 + idx_o)
+            to = (opt or "").strip()
+        opciones_originales.append((let_o, to))
+        if any(re.search(p, to.lower()) for p in patrones_fijos):
+            tiene_fija = True
+
+    cleaned_options = [to for _, to in opciones_originales]
+    ans_orig = q.get("answer", -1)
+    corr = cleaned_options[ans_orig] if 0 <= ans_orig < len(cleaned_options) else None
+
+    if not tiene_fija and len(cleaned_options) > 1:
+        random.shuffle(cleaned_options)
+
+    if corr is not None and corr in cleaned_options:
+        q["answer"] = cleaned_options.index(corr)
+    else:
+        q["answer"] = -1
+
+    mapa_letras = {}
+    for let_orig, txt_orig in opciones_originales:
+        if txt_orig in cleaned_options:
+            mapa_letras[let_orig] = chr(97 + cleaned_options.index(txt_orig))
+
+    letra_corr_final = chr(97 + q["answer"]) if 0 <= q["answer"] < len(cleaned_options) else None
+    if q.get("explanation"):
+        q["explanation"] = _actualizar_letras_explicacion_tras_barajar(
+            q["explanation"], mapa_letras, letra_correcta_final=letra_corr_final
+        )
+
+    q["options"] = [f"{chr(97 + i)}) {o}" for i, o in enumerate(cleaned_options)]
+    return q
+
+def _clave_unidad_tematica_adm(categoria, nombre_doc):
+    t_norm = ''.join(c for c in unicodedata.normalize('NFD', (nombre_doc or "").lower()) if unicodedata.category(c) != 'Mn')
+    m = re.match(r'^temas?[\_\.\-\s]*0*(\d+)([a-d]?)(?![0-9a-z])', t_norm)
+    if not m:
+        return f"{categoria}_OTRO_{t_norm[:20]}"
+    n_t = int(m.group(1))
+    sub_l = (m.group(2) or "").upper()
+    if categoria == "ESPECIFICO":
+        if n_t == 8 and not sub_l:
+            if "ip" in t_norm and "it" not in t_norm:
+                sub_l = "B"
+        elif n_t == 12:
+            sub_l = "PNC" if "pnc" in t_norm else "IMV"
+    return f"{categoria}_T{n_t:02d}{sub_l}"
+
+def _limpiar_enunciado_sin_numero(txt_q):
+    return re.sub(
+        r'^(?:#\s*)?(?:Pregunta\s+|Cuesti[óo]n\s+)?(?:[Rr]\d{1,3}|\d{1,3})\s*(?:\.\-|\-\.|[:\.\-\)])+\s*(?:\((?:RESERVA(?:\s*\d+)?)\)\s*|\[RESERVA(?:\s*\d+)?\]\s*)?',
+        '',
+        (txt_q or "").strip(),
+        flags=re.IGNORECASE
+    ).strip()
+
+def generar_simulacro_oficial_completo_adm(diccionario_completo):
+    """
+    Genera para ADMINISTRATIVOS (exclusivo Administrador) un Simulacro Oficial Completo:
+      - 1.ª Parte: 70 preguntas tipo test + 5 preguntas de reserva de TODO el temario (GENERAL + ESPECIFICO),
+        con muestreo estratificado por unidades temáticas para abarcar el máximo temario posible y barajado
+        aleatorio de las 4 opciones dentro de cada pregunta.
+      - 2.ª Parte: Supuesto Práctico de 20 preguntas formado por los planteamientos/enunciados de 5 supuestos
+        distintos y 4 preguntas elegidas al azar de cada supuesto, también con opciones barajadas.
+    """
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    cat_adm = (diccionario_completo or {}).get("ADMINISTRATIVOS", {})
+    if not cat_adm:
+        return None, "No se encontró el catálogo de Administrativos."
+
+    barra = st.progress(0.02, text="🏛️ Agrupando unidades temáticas de General, Específico y Supuestos...")
+
+    unidades_test = {}
+    for cat_k in ["GENERAL", "ESPECIFICO"]:
+        for nom_t, url_t in (cat_adm.get(cat_k) or {}).items():
+            if not url_t:
+                continue
+            # Evitamos el PDF mixto 'TEST Y SUPUESTOS' si ya está el test puro del Tema 04, o lo dejamos como respaldo
+            u_key = _clave_unidad_tematica_adm(cat_k, nom_t)
+            unidades_test.setdefault(u_key, []).append((cat_k, nom_t, url_t))
+
+    for u_k in unidades_test:
+        # Priorizamos ligeramente temario base y repasos mezclados al azar
+        random.shuffle(unidades_test[u_k])
+
+    def _descargar_pool_unidad(u_key, lista_docs):
+        for cat_k, nom_t, url_t in lista_docs:
+            try:
+                r = descargar_pdf_fresco(url_t)
+                if r.status_code == 200 and r.content:
+                    qs_raw = PDFQuizParser.parse(r.content, max_options=4)
+                    qs_ok = []
+                    for q_it in qs_raw:
+                        opts_it = q_it.get("options", [])
+                        ans_it = q_it.get("answer", -1)
+                        st_q = _limpiar_enunciado_sin_numero(q_it.get("question_text", ""))
+                        if len(opts_it) >= 3 and 0 <= ans_it < len(opts_it) and len(st_q) >= 12:
+                            q_cp = dict(q_it)
+                            q_cp["cat_origen"] = cat_k
+                            q_cp["doc_origen"] = nom_t
+                            q_cp["fuente_origen"] = f"{cat_k} · {nom_t}"
+                            q_cp["unidad_key"] = u_key
+                            qs_ok.append(q_cp)
+                    if qs_ok:
+                        random.shuffle(qs_ok)
+                        return u_key, qs_ok
+            except Exception:
+                continue
+        return u_key, []
+
+    claves_u = list(unidades_test.keys())
+    pools_por_unidad = {}
+    tot_u = max(1, len(claves_u))
+    completadas_u = 0
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        futs = {ex.submit(_descargar_pool_unidad, uk, unidades_test[uk]): uk for uk in claves_u}
+        for fut in as_completed(futs):
+            uk_res, qs_res = fut.result()
+            completadas_u += 1
+            if qs_res:
+                pools_por_unidad[uk_res] = qs_res
+            pct = min(0.62, 0.05 + 0.57 * (completadas_u / tot_u))
+            barra.progress(pct, text=f"📚 Extrayendo temario completo Test ({completadas_u}/{tot_u} bloques temáticos)...")
+
+    if not pools_por_unidad:
+        barra.empty()
+        return None, "No se pudieron extraer preguntas de los bloques de General y Específico."
+
+    huellas_vistas = set()
+    seleccion_75 = []
+
+    def _tomar_una_de_unidad(uk):
+        pool_u = pools_por_unidad.get(uk, [])
+        while pool_u:
+            cand = pool_u.pop()
+            huella = re.sub(r'\W+', '', _limpiar_enunciado_sin_numero(cand.get("question_text", "")).lower())[:145]
+            if huella and huella not in huellas_vistas:
+                huellas_vistas.add(huella)
+                return cand
+        return None
+
+    unidades_gen = [k for k in pools_por_unidad if k.startswith("GENERAL_")]
+    unidades_esp = [k for k in pools_por_unidad if k.startswith("ESPECIFICO_")]
+    random.shuffle(unidades_gen)
+    random.shuffle(unidades_esp)
+
+    # Pasada 1: 1 pregunta garantizada de CADA unidad temática disponible (cobertura 100% del temario)
+    for uk in (unidades_gen + unidades_esp):
+        if len(seleccion_75) >= 75:
+            break
+        q_sel = _tomar_una_de_unidad(uk)
+        if q_sel:
+            seleccion_75.append(q_sel)
+
+    # Pasadas siguientes: reparto estratificado priorizando proporción oficial (aprox. 35% General / 65% Específico)
+    cuota_gen_objetivo = 27
+    n_gen_actual = sum(1 for q in seleccion_75 if q.get("cat_origen") == "GENERAL")
+
+    while len(seleccion_75) < 75:
+        progreso_ronda = False
+        candidatas_esp = [k for k in unidades_esp if pools_por_unidad.get(k)]
+        candidatas_gen = [k for k in unidades_gen if pools_por_unidad.get(k)]
+        if not candidatas_esp and not candidatas_gen:
+            break
+        random.shuffle(candidatas_esp)
+        random.shuffle(candidatas_gen)
+
+        if n_gen_actual < cuota_gen_objetivo and candidatas_gen:
+            orden_ronda = candidatas_gen[:max(1, cuota_gen_objetivo - n_gen_actual)] + candidatas_esp
+        else:
+            orden_ronda = candidatas_esp + candidatas_gen
+
+        for uk in orden_ronda:
+            if len(seleccion_75) >= 75:
+                break
+            if uk.startswith("GENERAL_") and n_gen_actual >= cuota_gen_objetivo and any(pools_por_unidad.get(ke) for ke in unidades_esp):
+                continue
+            q_sel = _tomar_una_de_unidad(uk)
+            if q_sel:
+                seleccion_75.append(q_sel)
+                if q_sel.get("cat_origen") == "GENERAL":
+                    n_gen_actual += 1
+                progreso_ronda = True
+
+        if not progreso_ronda:
+            # Si ya solo quedan en General aunque superen la cuota orientativa, completamos hasta 75
+            for uk in (candidatas_esp + candidatas_gen):
+                if len(seleccion_75) >= 75:
+                    break
+                q_sel = _tomar_una_de_unidad(uk)
+                if q_sel:
+                    seleccion_75.append(q_sel)
+                    progreso_ronda = True
+            if not progreso_ronda:
+                break
+
+    if len(seleccion_75) < 10:
+        barra.empty()
+        return None, "No se alcanzó un número suficiente de preguntas válidas para construir el cuestionario."
+
+    # Separar 5 preguntas de reserva de 5 unidades temáticas distintas (2 General + 3 Específico si es posible)
+    random.shuffle(seleccion_75)
+    reserva_5 = []
+    unidades_reserva = set()
+    restantes_test = []
+    cupo_res_gen, cupo_res_esp = 2, 3
+
+    for q_c in seleccion_75:
+        uk_c = q_c.get("unidad_key", "")
+        cat_c = q_c.get("cat_origen", "")
+        if len(reserva_5) < 5 and uk_c not in unidades_reserva:
+            if (cat_c == "GENERAL" and cupo_res_gen > 0) or (cat_c == "ESPECIFICO" and cupo_res_esp > 0):
+                reserva_5.append(_barajar_opciones_pregunta_individual(q_c))
+                unidades_reserva.add(uk_c)
+                if cat_c == "GENERAL":
+                    cupo_res_gen -= 1
+                else:
+                    cupo_res_esp -= 1
+                continue
+        restantes_test.append(q_c)
+
+    while len(reserva_5) < 5 and restantes_test:
+        reserva_5.append(_barajar_opciones_pregunta_individual(restantes_test.pop()))
+
+    test_70 = [_barajar_opciones_pregunta_individual(q_t) for q_t in restantes_test[:70]]
+    random.shuffle(test_70)
+    random.shuffle(reserva_5)
+
+    # --- 2.ª PARTE: 5 SUPUESTOS PRÁCTICOS x 4 PREGUNTAS AL AZAR = 20 PREGUNTAS ---
+    barra.progress(0.66, text="🧩 Sorteando 5 Supuestos Prácticos y seleccionando 4 cuestiones al azar de cada uno...")
+    docs_supuestos = [(nom_s, url_s) for nom_s, url_s in (cat_adm.get("SUPUESTOS") or {}).items() if url_s]
+    random.shuffle(docs_supuestos)
+
+    def _descargar_bloques_supuesto(nom_s, url_s):
+        bloques_validos = []
+        try:
+            r = descargar_pdf_fresco(url_s)
+            if r.status_code == 200 and r.content:
+                qs_sup = PDFQuizParser.parse_supuestos_test_administrativos(r.content, max_options=4)
+                por_preambulo = {}
+                orden_pre = []
+                for q_s in qs_sup:
+                    opts_s = q_s.get("options", [])
+                    ans_s = q_s.get("answer", -1)
+                    pre_s = (q_s.get("preamble") or "").strip()
+                    if len(opts_s) >= 3 and 0 <= ans_s < len(opts_s) and len(pre_s) >= 65:
+                        if pre_s not in por_preambulo:
+                            por_preambulo[pre_s] = []
+                            orden_pre.append(pre_s)
+                        por_preambulo[pre_s].append(q_s)
+                for pre_k in orden_pre:
+                    lista_q_b = por_preambulo[pre_k]
+                    if len(lista_q_b) >= 4:
+                        bloques_validos.append({
+                            "tema_origen": nom_s,
+                            "planteamiento": pre_k,
+                            "candidatas": lista_q_b
+                        })
+        except Exception:
+            pass
+        return nom_s, bloques_validos
+
+    bloques_por_tema = {}
+    idx_cursor_sup = 0
+    tam_lote_sup = 9
+
+    while len(bloques_por_tema) < 5 and idx_cursor_sup < len(docs_supuestos):
+        lote_actual = docs_supuestos[idx_cursor_sup:idx_cursor_sup + tam_lote_sup]
+        idx_cursor_sup += tam_lote_sup
+        with ThreadPoolExecutor(max_workers=6) as ex_s:
+            futs_s = [ex_s.submit(_descargar_bloques_supuesto, ns, us) for ns, us in lote_actual]
+            for fut_s in as_completed(futs_s):
+                nom_res_s, bls_res = fut_s.result()
+                if bls_res:
+                    bloques_por_tema[nom_res_s] = bls_res
+        pct_s = min(0.95, 0.68 + 0.27 * (min(5, len(bloques_por_tema)) / 5.0))
+        barra.progress(pct_s, text=f"🧩 Supuestos extraídos: {min(5, len(bloques_por_tema))}/5 temas con bloque completo...")
+
+    bloques_elegidos_raw = []
+    temas_sup_disp = list(bloques_por_tema.keys())
+    random.shuffle(temas_sup_disp)
+
+    # Prioridad 1: 1 supuesto al azar de 5 temas distintos
+    sobrantes_mismo_tema = []
+    for t_sup in temas_sup_disp:
+        bls_t = list(bloques_por_tema[t_sup])
+        random.shuffle(bls_t)
+        if len(bloques_elegidos_raw) < 5:
+            bloques_elegidos_raw.append(bls_t[0])
+            sobrantes_mismo_tema.extend(bls_t[1:])
+        else:
+            sobrantes_mismo_tema.extend(bls_t)
+
+    # Respaldo si hubiese menos de 5 temas con bloques >= 4 preguntas
+    if len(bloques_elegidos_raw) < 5 and sobrantes_mismo_tema:
+        random.shuffle(sobrantes_mismo_tema)
+        bloques_elegidos_raw.extend(sobrantes_mismo_tema[:5 - len(bloques_elegidos_raw)])
+
+    bloques_supuestos_finales = []
+    for bl in bloques_elegidos_raw[:5]:
+        cands = list(bl["candidatas"])
+        elegidas_4 = random.sample(cands, 4) if len(cands) >= 4 else cands[:]
+        preguntas_4_barajadas = [_barajar_opciones_pregunta_individual(q_4) for q_4 in elegidas_4]
+        bloques_supuestos_finales.append({
+            "tema_origen": bl["tema_origen"],
+            "planteamiento": bl["planteamiento"],
+            "preguntas": preguntas_4_barajadas
+        })
+
+    barra.progress(0.99, text="✨ Ensamblando examen de plataforma y documento Word (.docx)...")
+
+    ahora_es = datetime.now(ZoneInfo("Europe/Madrid"))
+    fecha_str = ahora_es.strftime("%d/%m/%Y %H:%M")
+    fecha_archivo = ahora_es.strftime("%Y%m%d_%H%M")
+
+    # Construir la lista unificada de 95 preguntas para practicar en la plataforma
+    romanos = ["I", "II", "III", "IV", "V"]
+    questions_plataforma = []
+
+    for i_t, qt in enumerate(test_70, 1):
+        enun_limpio = _limpiar_enunciado_sin_numero(qt.get("question_text", ""))
+        questions_plataforma.append({
+            "question_text": f"{i_t}. {enun_limpio}",
+            "preamble": f"🏷️ 1.ª PARTE: CUESTIONARIO TIPO TEST (Pregunta {i_t} de {len(test_70)}) — Fuente: {qt.get('fuente_origen', '')}",
+            "options": list(qt["options"]),
+            "answer": qt["answer"],
+            "explanation": qt.get("explanation", ""),
+            "is_open": False,
+            "es_supuesto_test": False,
+            "bloque_simulacro_adm": "TEST_70"
+        })
+
+    base_res = len(test_70)
+    for i_r, qr in enumerate(reserva_5, 1):
+        enun_limpio = _limpiar_enunciado_sin_numero(qr.get("question_text", ""))
+        questions_plataforma.append({
+            "question_text": f"{base_res + i_r}. [RESERVA {i_r}] {enun_limpio}",
+            "preamble": f"🏷️ PREGUNTA DE RESERVA {i_r} DE {len(reserva_5)} (Cuestionario Tipo Test) — Fuente: {qr.get('fuente_origen', '')}",
+            "options": list(qr["options"]),
+            "answer": qr["answer"],
+            "explanation": qr.get("explanation", ""),
+            "is_open": False,
+            "es_supuesto_test": False,
+            "bloque_simulacro_adm": "RESERVA_5"
+        })
+
+    num_sup_q_corr = 0
+    for idx_bs, b_sup in enumerate(bloques_supuestos_finales, 1):
+        rom_s = romanos[idx_bs - 1] if idx_bs <= len(romanos) else str(idx_bs)
+        cab_pl = f"📋 2.ª PARTE — SUPUESTO PRÁCTICO {rom_s} DE {len(bloques_supuestos_finales)} (Fuente: SUPUESTOS · {b_sup['tema_origen']})"
+        pre_completo = f"{cab_pl}\n\n{b_sup['planteamiento']}".strip()
+        for idx_q4, qs4 in enumerate(b_sup["preguntas"], 1):
+            num_sup_q_corr += 1
+            enun_limpio = _limpiar_enunciado_sin_numero(qs4.get("question_text", ""))
+            questions_plataforma.append({
+                "question_text": f"Supuesto {rom_s} · Cuestión {num_sup_q_corr} ({idx_q4}/4). {enun_limpio}",
+                "preamble": pre_completo,
+                "options": list(qs4["options"]),
+                "answer": qs4["answer"],
+                "explanation": qs4.get("explanation", ""),
+                "is_open": False,
+                "es_supuesto_test": True,
+                "bloque_simulacro_adm": "SUPUESTO_20"
+            })
+
+    temas_test_unicos = sorted({q.get("fuente_origen", "") for q in (test_70 + reserva_5) if q.get("fuente_origen")})
+    temas_sup_unicos = [b["tema_origen"] for b in bloques_supuestos_finales]
+
+    datos_sim = {
+        "titulo": "SIMULACRO OFICIAL DE EXAMEN — CUERPO ADMINISTRATIVO DE LA SEGURIDAD SOCIAL",
+        "nombre_plataforma": f"SIMULACRO OFICIAL COMPLETO ADMINISTRATIVO ({ahora_es.strftime('%d/%m/%Y %H:%M')})",
+        "fecha_str": fecha_str,
+        "fecha_archivo": fecha_archivo,
+        "test_70": test_70,
+        "reserva_5": reserva_5,
+        "bloques_supuestos": bloques_supuestos_finales,
+        "questions_plataforma": questions_plataforma,
+        "temas_test_cubiertos": temas_test_unicos,
+        "temas_sup_cubiertos": temas_sup_unicos,
+    }
+    barra.empty()
+    return datos_sim, ""
+
+def generar_docx_simulacro_oficial_adm(datos_sim, version_profesor=True, logo_path="oposiciona (320 x 132 px).png"):
+    """
+    Exporta el Simulacro Oficial Completo (70 Test + 5 Reserva + 20 Supuesto de 5 supuestos) a Word (.docx)
+    sin requerir paquetes externos en el servidor:
+      - Versión Profesor (por defecto): Preguntas en negrita, opción correcta en negrita y bloque EXPLICACIÓN completo.
+      - Versión Alumno: Preguntas en negrita, opciones sin marcar y sin explicaciones.
+    """
+    from xml.sax.saxutils import escape as _xml_esc
+
+    if not isinstance(datos_sim, dict):
+        return b""
+
+    tiene_logo = bool(logo_path and os.path.exists(logo_path))
+    logo_bytes = open(logo_path, "rb").read() if tiene_logo else b""
+
+    def _clean_x(s):
+        return re.sub(r'[\x00-\x08\x0B\x0C\x0E-\x1F]', '', str(s or ""))
+
+    def _w_run(texto, bold=False, italic=False, color="000000", size_hp=22):
+        t_esc = _xml_esc(_clean_x(texto))
+        rpr = ['<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/>']
+        if bold:
+            rpr.append("<w:b/><w:bCs/>")
+        if italic:
+            rpr.append("<w:i/><w:iCs/>")
+        if color:
+            rpr.append(f'<w:color w:val="{color}"/>')
+        if size_hp:
+            rpr.append(f'<w:sz w:val="{size_hp}"/><w:szCs w:val="{size_hp}"/>')
+        return f'<w:r><w:rPr>{"".join(rpr)}</w:rPr><w:t xml:space="preserve">{t_esc}</w:t></w:r>'
+
+    def _w_p(runs_xml, align="both", sb=0, sa=110, ls=264, li=0, hang=0, fill="", bdr="", bdr_left_only=False, keep_next=False, pb_before=False):
+        ppr = []
+        if pb_before:
+            ppr.append("<w:pageBreakBefore/>")
+        if keep_next:
+            ppr.append("<w:keepNext/>")
+        if bdr:
+            if bdr_left_only:
+                ppr.append(f'<w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="{bdr}"/></w:pBdr>')
+            else:
+                ppr.append(
+                    f'<w:pBdr>'
+                    f'<w:top w:val="single" w:sz="8" w:space="6" w:color="{bdr}"/>'
+                    f'<w:left w:val="single" w:sz="18" w:space="8" w:color="{bdr}"/>'
+                    f'<w:bottom w:val="single" w:sz="8" w:space="6" w:color="{bdr}"/>'
+                    f'<w:right w:val="single" w:sz="8" w:space="6" w:color="{bdr}"/>'
+                    f'</w:pBdr>'
+                )
+        if fill:
+            ppr.append(f'<w:shd w:val="clear" w:color="auto" w:fill="{fill}"/>')
+        ppr.append(f'<w:spacing w:before="{sb}" w:after="{sa}" w:line="{ls}" w:lineRule="auto"/>')
+        if li or hang:
+            h_attr = f' w:hanging="{hang}"' if hang else ''
+            ppr.append(f'<w:ind w:left="{li}"{h_attr}/>')
+        ppr.append(f'<w:jc w:val="{align}"/>')
+        return f'<w:p><w:pPr>{"".join(ppr)}</w:pPr>{runs_xml}</w:p>'
+
+    body_parts = []
+    if tiene_logo:
+        body_parts.append(_w_p(_decodificar_tpl_docx("logo_draw"), align="center", sb=0, sa=80))
+
+    titulo_doc = datos_sim.get("titulo", "SIMULACRO OFICIAL DE EXAMEN — ADMINISTRATIVO DE LA SEGURIDAD SOCIAL")
+    sub_ver = "VERSIÓN PROFESOR (RESPUESTAS EN NEGRITA Y EXPLICACIONES)" if version_profesor else "VERSIÓN ALUMNO (CUADERNILLO DE EXAMEN)"
+    fecha_gen = datos_sim.get("fecha_str", "")
+
+    body_parts.append(_w_p(_w_run(titulo_doc, bold=True, color="FFFFFF", size_hp=25), align="center", sb=40, sa=40, fill="1E3A8A"))
+    body_parts.append(_w_p(_w_run(f"{sub_ver}  ·  Fecha: {fecha_gen}", bold=True, color="1E3A8A", size_hp=20), align="center", sb=40, sa=80, fill="EFF6FF", bdr="93C5FD"))
+    body_parts.append(_w_p(
+        _w_run(
+            f"1.ª Parte: {len(datos_sim.get('test_70', []))} preguntas tipo test + {len(datos_sim.get('reserva_5', []))} preguntas de reserva "
+            f"({len(datos_sim.get('temas_test_cubiertos', []))} documentos del temario cubiertos)  |  "
+            f"2.ª Parte: Supuesto Práctico de {sum(len(b.get('preguntas', [])) for b in datos_sim.get('bloques_supuestos', []))} preguntas "
+            f"({len(datos_sim.get('bloques_supuestos', []))} supuestos × 4 cuestiones).",
+            italic=True, color="334155", size_hp=20
+        ),
+        align="center", sb=0, sa=180
+    ))
+
+    def _agregar_pregunta_xml(prefijo_num, q_obj, mostrar_fuente=True):
+        enun_sin_n = _limpiar_enunciado_sin_numero(q_obj.get("question_text", ""))
+        enun_completo = f"{prefijo_num} {enun_sin_n}".strip()
+        fuente_o = (q_obj.get("fuente_origen") or "").strip()
+
+        if mostrar_fuente and version_profesor and fuente_o:
+            body_parts.append(_w_p(_w_run(f"[{fuente_o}]", italic=True, color="475569", size_hp=18), align="left", sb=120, sa=20, keep_next=True))
+            sb_preg = 0
+        else:
+            sb_preg = 140
+
+        body_parts.append(_w_p(_w_run(enun_completo, bold=True, color="000000", size_hp=22), align="both", sb=sb_preg, sa=80, keep_next=True))
+
+        ans_idx = q_obj.get("answer", -1)
+        opts = q_obj.get("options", [])
+        for i_o, opt_txt in enumerate(opts):
+            es_correcta = bool(version_profesor and i_o == ans_idx)
+            body_parts.append(_w_p(
+                _w_run((opt_txt or "").strip(), bold=es_correcta, color="000000", size_hp=22),
+                align="both", sb=0, sa=55, li=360, hang=260
+            ))
+
+        if version_profesor:
+            exp_raw = (q_obj.get("explanation") or "").strip()
+            exp_limpia = re.sub(r'\[\[(?:H|LI)\]\]', '', exp_raw)
+            exp_limpia = re.sub(r'<[^>]+>', '', exp_limpia)
+            exp_limpia = re.sub(
+                r'^(?:EXPLICACI[ÓO]N(?:\s+DETALLADA|\s+Y\s+JUSTIFICACI[ÓO]N\s+LEGAL|\s+Y\s+BASE\s+LEGAL|\s+PARA\s+ESTUDIO)?)\s*[:\.]\s*',
+                '',
+                exp_limpia,
+                flags=re.IGNORECASE
+            ).strip() or "Sin explicación adicional registrada."
+
+            pars_e = [p.strip() for p in exp_limpia.split("\n") if p.strip()]
+            for idx_pe, p_e in enumerate(pars_e):
+                es_ult = (idx_pe == len(pars_e) - 1)
+                if idx_pe == 0:
+                    runs_e = _w_run("EXPLICACIÓN: ", bold=True, color="083B46", size_hp=21) + _w_run(p_e, bold=False, color="0F172A", size_hp=21)
+                else:
+                    es_cab_e = bool(re.match(r'^(?:RESPUESTA\s+T[ÉE]CNICA|📚|⚖️|📌)', p_e, re.IGNORECASE))
+                    runs_e = _w_run(p_e, bold=es_cab_e, color="083B46" if es_cab_e else "0F172A", size_hp=21)
+                body_parts.append(_w_p(
+                    runs_e, align="both", sb=40 if idx_pe == 0 else 0, sa=120 if es_ult else 45,
+                    li=240, fill="F0F9FF", bdr="0284C7", bdr_left_only=True
+                ))
+
+    # 1.ª PARTE: 70 PREGUNTAS TIPO TEST
+    body_parts.append(_w_p(
+        _w_run(f"PRIMERA PARTE: CUESTIONARIO TIPO TEST ({len(datos_sim.get('test_70', []))} PREGUNTAS)", bold=True, color="FFFFFF", size_hp=24),
+        align="left", sb=120, sa=120, fill="1D4ED8", keep_next=True
+    ))
+    for idx_t, q_t in enumerate(datos_sim.get("test_70", []), 1):
+        _agregar_pregunta_xml(f"{idx_t}.", q_t, mostrar_fuente=True)
+
+    # PREGUNTAS DE RESERVA (5 PREGUNTAS)
+    reserva_lista = datos_sim.get("reserva_5", [])
+    if reserva_lista:
+        body_parts.append(_w_p(
+            _w_run(f"PREGUNTAS DE RESERVA — CUESTIONARIO TIPO TEST ({len(reserva_lista)} PREGUNTAS)", bold=True, color="FFFFFF", size_hp=24),
+            align="left", sb=220, sa=120, fill="0F766E", keep_next=True
+        ))
+        base_n_res = len(datos_sim.get("test_70", []))
+        for idx_r, q_r in enumerate(reserva_lista, 1):
+            _agregar_pregunta_xml(f"{base_n_res + idx_r}. (RESERVA {idx_r})", q_r, mostrar_fuente=True)
+
+    # 2.ª PARTE: SUPUESTO PRÁCTICO (20 PREGUNTAS = 5 SUPUESTOS x 4)
+    bloques_sup = datos_sim.get("bloques_supuestos", [])
+    if bloques_sup:
+        tot_q_sup = sum(len(b.get("preguntas", [])) for b in bloques_sup)
+        body_parts.append(_w_p(
+            _w_run(f"SEGUNDA PARTE: SUPUESTO PRÁCTICO ({tot_q_sup} PREGUNTAS — {len(bloques_sup)} SUPUESTOS)", bold=True, color="FFFFFF", size_hp=24),
+            align="left", sb=120, sa=140, fill="92400E", keep_next=True, pb_before=True
+        ))
+        romanos = ["I", "II", "III", "IV", "V", "VI"]
+        num_q_sup_global = 0
+        for idx_b, b_s in enumerate(bloques_sup, 1):
+            rom = romanos[idx_b - 1] if idx_b <= len(romanos) else str(idx_b)
+            fuente_sup = b_s.get("tema_origen", "")
+            tit_bloque = f"SUPUESTO PRÁCTICO {rom}" + (f"  —  (Fuente: {fuente_sup})" if (version_profesor and fuente_sup) else "")
+            body_parts.append(_w_p(
+                _w_run(tit_bloque, bold=True, color="1E3A8A", size_hp=23),
+                align="left", sb=180, sa=80, fill="DBEAFE", bdr="1D4ED8", keep_next=True
+            ))
+
+            pl_txt = (b_s.get("planteamiento") or "").strip()
+            pars_pl = [p.strip() for p in re.split(r'\n\s*\n|\n', pl_txt) if p.strip()]
+            for idx_pl, p_pl in enumerate(pars_pl):
+                body_parts.append(_w_p(
+                    _w_run(p_pl, bold=True, color="0F172A", size_hp=21),
+                    align="both", sb=40 if idx_pl == 0 else 0, sa=120 if idx_pl == len(pars_pl) - 1 else 60,
+                    li=140, fill="F1F5F9", bdr="64748B", bdr_left_only=True
+                ))
+
+            for q_s in b_s.get("preguntas", []):
+                num_q_sup_global += 1
+                _agregar_pregunta_xml(f"{num_q_sup_global}.", q_s, mostrar_fuente=False)
+
+    sect_pr = (
+        '<w:sectPr>'
+        '<w:pgSz w:w="11906" w:h="16838"/>'
+        '<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/>'
+        '</w:sectPr>'
+    )
+    doc_xml = _decodificar_tpl_docx("doc_open") + "".join(body_parts) + sect_pr + "</w:body></w:document>"
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", _decodificar_tpl_docx("ct_logo" if tiene_logo else "ct_no_logo"))
+        zf.writestr("_rels/.rels", _decodificar_tpl_docx("rels_root"))
+        zf.writestr("word/_rels/document.xml.rels", _decodificar_tpl_docx("doc_rels_logo" if tiene_logo else "doc_rels_no_logo"))
+        zf.writestr("word/styles.xml", _decodificar_tpl_docx("styles"))
+        zf.writestr("word/document.xml", doc_xml)
+        if tiene_logo:
+            zf.writestr("word/media/logo.png", logo_bytes)
+    return buf.getvalue()
+
+def iniciar_simulacro_oficial_adm_en_plataforma(datos_sim):
+    if not isinstance(datos_sim, dict) or not datos_sim.get("questions_plataforma"):
+        return
+    limpiar_estados_reportes_error()
+    _limpiar_estados_checkbox_opciones()
+    qs_plat = [dict(q, options=list(q.get("options", []))) for q in datos_sim["questions_plataforma"]]
+    st.session_state.update(
+        test_name=datos_sim.get("nombre_plataforma", "SIMULACRO OFICIAL COMPLETO ADMINISTRATIVO"),
+        test_esp="ADMINISTRATIVOS",
+        test_cat="SIMULACRO OFICIAL COMPLETO (70+5+20)",
+        es_simulacro_oficial_adm_activo=True,
+        questions=qs_plat,
+        current_index=0,
+        finished=False,
+        checked=False,
+        stats={i: {'attempts': 0, 'selected': None, 'ai_feedback': None, 'ai_eval': None, 'last_evaluated_text': None, 'sheets_logged_sig': None, 'ep_start_ts': None, 'ep_hora_inicio': None, 'ep_inicio_registrado': False} for i in range(len(qs_plat))},
+        mostrar_opciones_simulacro=False,
+        celebracion_mostrada=False,
+        do_scroll=True
+    )
+    iniciar_cronometro_test()
+    st.rerun()
+
 def action_subir_otro():
     limpiar_estados_reportes_error()
     _limpiar_estados_checkbox_opciones()
     st.session_state.update(
         questions=[], current_index=0, stats={}, finished=False, checked=False,
         test_name=None, mostrar_opciones_simulacro=False, celebracion_mostrada=False,
+        es_simulacro_oficial_adm_activo=False,
         inicio_registrado_sheets=False, resultado_registrado=False, do_scroll=True
     )
 
@@ -12051,6 +12685,81 @@ if not st.session_state.questions:
                         if ex: procesar_preguntas(ex)
                         else: st.error("No se pudo extraer ninguna pregunta.")
 
+    if es_admin and especialidad == "ADMINISTRATIVOS":
+        with st.container():
+            st.markdown(
+                "<div style='background: linear-gradient(135deg, #EFF6FF 0%, #DBEAFE 100%); border: 2.5px solid #1E3A8A; border-radius: 10px; padding: 14px 16px 10px 16px; margin: 14px 0 10px 0; box-shadow: 0 3px 10px rgba(30, 58, 138, 0.12);'>"
+                "<div style='display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;'>"
+                "<span style='font-size:16.5px; font-weight:800; color:#1E3A8A !important;'>🏛️ SIMULACRO OFICIAL COMPLETO DE EXAMEN — ADMINISTRATIVO</span>"
+                "<span style='background:#1E3A8A; color:#FFFFFF !important; font-size:11px; font-weight:800; padding:2px 8px; border-radius:999px; letter-spacing:0.4px;'>🔒 SOLO ADMINISTRADOR</span>"
+                "</div>"
+                "<p style='font-size:13.3px; color:#1E293B !important; line-height:1.45; text-align:justify; margin-bottom:8px;'>"
+                "Genera un examen oficial completo abarcando <b>todo el temario disponible</b> con orden aleatorio de preguntas y respuestas: "
+                "<b>1.ª Parte</b> con <b>70 preguntas tipo test + 5 preguntas de reserva</b> (enunciado y respuesta correcta en negrita + explicación) y, a continuación, "
+                "<b>2.ª Parte</b> con un <b>Supuesto Práctico de 20 preguntas</b> seleccionando al azar <b>5 supuestos prácticos</b> con sus planteamientos y <b>4 cuestiones al azar de cada supuesto</b>. "
+                "Puedes practicarlo directamente en la plataforma y guardarlo en <b>Microsoft Word (.docx)</b>."
+                "</p>"
+                "</div>",
+                unsafe_allow_html=True
+            )
+            if st.button(
+                "🎲 GENERAR SIMULACRO OFICIAL COMPLETO (70 TEST + 5 RESERVA + 20 SUPUESTO)",
+                use_container_width=True,
+                type="primary",
+                key="btn_gen_sim_oficial_completo_adm"
+            ):
+                datos_nuevo_sim, err_sim = generar_simulacro_oficial_completo_adm(TESTS_DISPONIBLES_COMPLETO)
+                if datos_nuevo_sim:
+                    st.session_state["simulacro_oficial_adm_generado"] = datos_nuevo_sim
+                    st.session_state["docx_sim_oficial_prof_bytes"] = generar_docx_simulacro_oficial_adm(datos_nuevo_sim, version_profesor=True)
+                    st.session_state["docx_sim_oficial_alum_bytes"] = generar_docx_simulacro_oficial_adm(datos_nuevo_sim, version_profesor=False)
+                else:
+                    st.error(f"❌ {err_sim}")
+
+            sim_guardado = st.session_state.get("simulacro_oficial_adm_generado")
+            if isinstance(sim_guardado, dict) and sim_guardado.get("questions_plataforma"):
+                n_t70 = len(sim_guardado.get("test_70", []))
+                n_r5 = len(sim_guardado.get("reserva_5", []))
+                n_s20 = sum(len(b.get("preguntas", [])) for b in sim_guardado.get("bloques_supuestos", []))
+                n_temas_t = len(sim_guardado.get("temas_test_cubiertos", []))
+                lista_sup_5 = ", ".join(sim_guardado.get("temas_sup_cubiertos", []))
+                st.success(
+                    f"✅ **Simulacro Oficial preparado ({sim_guardado.get('fecha_str', '')}):** "
+                    f"**{n_t70}** preguntas Test + **{n_r5}** de Reserva ({n_temas_t} temas cubiertos) + "
+                    f"**{n_s20}** cuestiones de Supuesto Práctico (**5 supuestos:** *{lista_sup_5}*)."
+                )
+                if st.button(
+                    f"🚀 ABRIR Y PRACTICAR ESTE SIMULACRO EN LA PLATAFORMA ({len(sim_guardado['questions_plataforma'])} PREGUNTAS)",
+                    use_container_width=True,
+                    type="primary",
+                    key="btn_launch_sim_oficial_plat"
+                ):
+                    iniciar_simulacro_oficial_adm_en_plataforma(sim_guardado)
+
+                docx_prof = st.session_state.get("docx_sim_oficial_prof_bytes") or generar_docx_simulacro_oficial_adm(sim_guardado, version_profesor=True)
+                docx_alum = st.session_state.get("docx_sim_oficial_alum_bytes") or generar_docx_simulacro_oficial_adm(sim_guardado, version_profesor=False)
+                f_tag = sim_guardado.get("fecha_archivo", "2027")
+
+                cd1, cd2 = st.columns(2)
+                with cd1:
+                    st.download_button(
+                        label="📥 Guardar Word (.docx) — Profesor (Negritas + Explicación)",
+                        data=docx_prof,
+                        file_name=f"SIMULACRO_OFICIAL_ADM_PROFESOR_{f_tag}.docx",
+                        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        use_container_width=True,
+                        key=f"dl_sim_of_prof_5a_{f_tag}"
+                    )
+                with cd2:
+                    st.download_button(
+                        label="📄 Guardar Word (.docx) — Versión Alumno (Sin marcar)",
+                        data=docx_alum,
+                        file_name=f"SIMULACRO_OFICIAL_ADM_ALUMNO_{f_tag}.docx",
+                        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        use_container_width=True,
+                        key=f"dl_sim_of_alum_5a_{f_tag}"
+                    )
+
     if rol != "INVITADO" and not st.session_state.get("es_suscriptor_externo"):
         with st.expander("Opcional: Subir un PDF o Word (.docx) manualmente desde tu dispositivo"):
             uf = st.file_uploader("", type=["pdf", "docx"])
@@ -12788,10 +13497,36 @@ elif not st.session_state.finished:
     with c_c: st.button("🚪 Cerrar sesión", on_click=action_finalizar_sesion, use_container_width=True)
     st.markdown("<hr style='margin-top: 5px; margin-bottom: 10px; border: none; border-top: 1px solid #d3d3d3;'>", unsafe_allow_html=True)
 
+    es_sim_oficial_adm_5b = bool(usuario_es_admin() and st.session_state.get("es_simulacro_oficial_adm_activo") and st.session_state.get("simulacro_oficial_adm_generado"))
+    if es_sim_oficial_adm_5b:
+        sim_act_5b = st.session_state["simulacro_oficial_adm_generado"]
+        f_tag_5b = sim_act_5b.get("fecha_archivo", "2027")
+        docx_prof_5b = st.session_state.get("docx_sim_oficial_prof_bytes") or generar_docx_simulacro_oficial_adm(sim_act_5b, version_profesor=True)
+        docx_alum_5b = st.session_state.get("docx_sim_oficial_alum_bytes") or generar_docx_simulacro_oficial_adm(sim_act_5b, version_profesor=False)
+        cw1_5b, cw2_5b = st.columns(2)
+        with cw1_5b:
+            st.download_button(
+                label="📥 Guardar Simulacro en Word (.docx) — Profesor",
+                data=docx_prof_5b,
+                file_name=f"SIMULACRO_OFICIAL_ADM_PROFESOR_{f_tag_5b}.docx",
+                mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                use_container_width=True,
+                key=f"dl_sim_of_prof_5b_{f_tag_5b}"
+            )
+        with cw2_5b:
+            st.download_button(
+                label="📄 Guardar Simulacro en Word (.docx) — Alumno",
+                data=docx_alum_5b,
+                file_name=f"SIMULACRO_OFICIAL_ADM_ALUMNO_{f_tag_5b}.docx",
+                mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                use_container_width=True,
+                key=f"dl_sim_of_alum_5b_{f_tag_5b}"
+            )
+
     etiqueta_tema = obtener_etiqueta_tema_visible(nombre_test_act, q)
     tipo_item_lbl = "Epígrafe" if es_desarrollo_epigrafe else ("Cuestión" if es_supuesto_visual else "Pregunta")
 
-    if (es_abierta or es_supuesto_test_q) and tot > 1:
+    if (es_abierta or es_supuesto_test_q or es_sim_oficial_adm_5b) and tot > 1:
         prog_nav_cache = asegurar_progreso_alumno_cargado(forzar=False) if st.session_state.get("rol") != "INVITADO" else _estructura_progreso_vacia()
         esp_nav_act = st.session_state.get("test_esp") or st.session_state.get("saved_esp") or ""
         cat_nav_act = st.session_state.get("test_cat") or st.session_state.get("saved_cat") or ""
@@ -13656,6 +14391,66 @@ else:
     else:
         lbl_repetir = "🔄 Repetir Test"
         lbl_cambiar = "📁 Cambiar de Test"
+
+    if usuario_es_admin() and st.session_state.get("es_simulacro_oficial_adm_activo") and st.session_state.get("simulacro_oficial_adm_generado"):
+        sim_act_5c = st.session_state["simulacro_oficial_adm_generado"]
+        f_tag_5c = sim_act_5c.get("fecha_archivo", "2027")
+
+        def _resumen_bloque_sim(clave_bl):
+            ac_b = fa_b = bl_b = tot_b = 0
+            for idx_b_q, q_b_it in enumerate(st.session_state.questions):
+                if q_b_it.get("bloque_simulacro_adm") != clave_bl:
+                    continue
+                tot_b += 1
+                sel_b = st.session_state.stats.get(idx_b_q, {}).get("selected")
+                ans_b = q_b_it.get("answer", -1)
+                co_b = q_b_it["options"][ans_b] if 0 <= ans_b < len(q_b_it.get("options", [])) else None
+                if sel_b is None:
+                    bl_b += 1
+                elif co_b is not None and sel_b == co_b:
+                    ac_b += 1
+                else:
+                    fa_b += 1
+            net_b = max(0.0, ac_b - (fa_b / 4.0))
+            n10_b = (net_b / tot_b) * 10.0 if tot_b > 0 else 0.0
+            return tot_b, ac_b, fa_b, bl_b, net_b, n10_b
+
+        t70_t, t70_a, t70_f, t70_b, t70_net, t70_10 = _resumen_bloque_sim("TEST_70")
+        r5_t, r5_a, r5_f, r5_b, r5_net, r5_10 = _resumen_bloque_sim("RESERVA_5")
+        s20_t, s20_a, s20_f, s20_b, s20_net, s20_10 = _resumen_bloque_sim("SUPUESTO_20")
+
+        st.markdown(
+            f"<div style='background:#F8FAFC; border:2px solid #1E3A8A; border-radius:10px; padding:12px 15px; margin-bottom:14px;'>"
+            f"<div style='font-size:14.5px; font-weight:800; color:#1E3A8A !important; margin-bottom:6px; text-align:center;'>🏛️ DESGLOSE POR PARTES DEL SIMULACRO OFICIAL ADMINISTRATIVO</div>"
+            f"<div style='font-size:13.5px; color:#1E293B !important; line-height:1.55;'>"
+            f"• <b>1.ª Parte — Cuestionario Ordinario ({t70_t} preg.):</b> ✅ {t70_a} aciertos · ❌ {t70_f} fallos · ⚪ {t70_b} blancos ➔ <b>{t70_net:.2f}/{t70_t} ptos ({t70_10:.2f}/10)</b><br>"
+            f"• <b>Preguntas de Reserva Test ({r5_t} preg.):</b> ✅ {r5_a} aciertos · ❌ {r5_f} fallos · ⚪ {r5_b} blancos ➔ <b>{r5_net:.2f}/{r5_t} ptos ({r5_10:.2f}/10)</b><br>"
+            f"• <b>2.ª Parte — Supuesto Práctico ({s20_t} preg. de 5 supuestos):</b> ✅ {s20_a} aciertos · ❌ {s20_f} fallos · ⚪ {s20_b} blancos ➔ <b>{s20_net:.2f}/{s20_t} ptos ({s20_10:.2f}/10)</b>"
+            f"</div></div>",
+            unsafe_allow_html=True
+        )
+
+        docx_prof_5c = st.session_state.get("docx_sim_oficial_prof_bytes") or generar_docx_simulacro_oficial_adm(sim_act_5c, version_profesor=True)
+        docx_alum_5c = st.session_state.get("docx_sim_oficial_alum_bytes") or generar_docx_simulacro_oficial_adm(sim_act_5c, version_profesor=False)
+        cw1_5c, cw2_5c = st.columns(2)
+        with cw1_5c:
+            st.download_button(
+                label="📥 Guardar Simulacro en Word (.docx) — Profesor (Negritas + Explicación)",
+                data=docx_prof_5c,
+                file_name=f"SIMULACRO_OFICIAL_ADM_PROFESOR_{f_tag_5c}.docx",
+                mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                use_container_width=True,
+                key=f"dl_sim_of_prof_5c_{f_tag_5c}"
+            )
+        with cw2_5c:
+            st.download_button(
+                label="📄 Guardar Simulacro en Word (.docx) — Versión Alumno (Sin marcar)",
+                data=docx_alum_5c,
+                file_name=f"SIMULACRO_OFICIAL_ADM_ALUMNO_{f_tag_5c}.docx",
+                mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                use_container_width=True,
+                key=f"dl_sim_of_alum_5c_{f_tag_5c}"
+            )
 
     c1_t, c2_t, c3_t = st.columns(3)
     c1_t.button(lbl_repetir, key="btn_rep_top", on_click=action_repetir_test, use_container_width=True)
